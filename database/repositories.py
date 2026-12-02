@@ -1051,6 +1051,48 @@ def import_rows_csv(
                     return c_row["id"] if c_row else create_commune(conn, c_nom)
                 return default_commune_id
 
+            if import_type == "communes":
+                c_nom = (row.get("commune") or row.get("nom") or "").strip()
+                if not c_nom:
+                    conn.execute("RELEASE SAVEPOINT imp_row")
+                    skipped += 1
+                    continue
+                create_commune(conn, c_nom, row.get("departement", "Keur Massar"))
+                imported += 1
+                conn.execute("RELEASE SAVEPOINT imp_row")
+                continue
+
+            if import_type == "audiences":
+                objet = (row.get("objet") or "").strip()
+                if not objet:
+                    conn.execute("RELEASE SAVEPOINT imp_row")
+                    skipped += 1
+                    continue
+                create_audience(
+                    conn,
+                    objet=objet,
+                    date_audience=row.get("date_audience", ""),
+                    lieu=row.get("lieu", "Bureau You Immo") or "Bureau You Immo",
+                    compte_rendu=row.get("compte_rendu", ""),
+                    decisions_actions=row.get("decisions_actions", ""),
+                )
+                imported += 1
+                conn.execute("RELEASE SAVEPOINT imp_row")
+                continue
+
+            if import_type == "utilisateurs":
+                uname = (row.get("username") or "").strip()
+                nom_c = (row.get("nom_complet") or row.get("nom") or "").strip()
+                pwd = (row.get("password") or "").strip()
+                if not uname or not nom_c or not pwd:
+                    conn.execute("RELEASE SAVEPOINT imp_row")
+                    skipped += 1
+                    continue
+                create_user(conn, uname, pwd, nom_c, row.get("role", "agent"))
+                imported += 1
+                conn.execute("RELEASE SAVEPOINT imp_row")
+                continue
+
             if import_type == "sous_communes":
                 sc_nom = (row.get("sous_commune") or row.get("nom") or "").strip()
                 if not sc_nom:

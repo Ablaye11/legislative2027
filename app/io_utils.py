@@ -292,6 +292,21 @@ def sample_csv_template(template_type: str) -> tuple[str, bytes]:
             ["nom_organisation", "leader_nom", "telephone", "commune", "quartier", "poids_electoral_estime", "statut", "notes"],
             [["Mouvement Exemple", "Mamadou Ba", "771002030", "Keur Massar Nord", "Nyandioran", "250", "confirmee", "Accord local"]],
         ),
+        "communes": (
+            "modele_communes.csv",
+            ["nom", "departement"],
+            [["Malika", "Keur Massar"]],
+        ),
+        "audiences": (
+            "modele_audiences.csv",
+            ["objet", "date_audience", "lieu", "compte_rendu", "decisions_actions"],
+            [["Rencontre coordinateurs", "2026-12-05 10:00", "Bureau You Immo", "Échanges positifs", "Mobilisation terrain"]],
+        ),
+        "utilisateurs": (
+            "modele_utilisateurs.csv",
+            ["username", "nom_complet", "role", "password"],
+            [["agent1", "Fatou Diallo", "agent", "MotDePasse123"]],
+        ),
     }
     if template_type not in templates:
         template_type = "militants"

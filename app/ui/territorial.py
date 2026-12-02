@@ -101,6 +101,7 @@ def render_communes_home(
     contenu_mere = (
         f'<div class="grid-cards">{cards_html}</div>'
         + action_drawer("Ajouter une nouvelle Commune", add_commune_form)
+        + import_drawer("Importer des communes (Excel / CSV)", "communes", "/")
     )
 
     body = analytics_banner + section_mere(

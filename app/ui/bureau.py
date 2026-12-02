@@ -66,6 +66,7 @@ def render_audiences_page(
         "Audiences au Bureau",
         "Enregistrez les audiences de You Immo et associez coordinateurs, responsables, militants et alliances.",
         action_drawer("Enregistrer une nouvelle Audience", add_form)
+        + import_drawer("Importer des audiences (Excel / CSV)", "audiences", "/audiences")
         + section_fille("1", "Historique des Audiences", "Cliquez sur une audience pour voir ou ajouter ses participants", list_html),
     )
     return render_layout("Audiences au Bureau", "audiences", stats, body, msg=msg, err=err)
@@ -370,6 +371,7 @@ def render_users_page(
         "Comptes Utilisateurs",
         "Créez des accès pour vos coordinateurs et agents de saisie.",
         action_drawer("Ajouter un nouveau compte", add_form, open_by_default=True)
+        + import_drawer("Importer des comptes utilisateurs (Excel / CSV)", "utilisateurs", "/utilisateurs")
         + section_fille("1", f"Comptes enregistrés ({len(users)})", "Gérez les accès et les rôles de l'équipe", list_html),
     )
     return render_layout("Comptes Utilisateurs", "utilisateurs", stats, body, msg=msg, err=err)
