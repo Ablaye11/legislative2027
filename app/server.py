@@ -1,0 +1,720 @@
+"""Serveur HTTP Python et routeur principal de la plateforme You Immo 2027."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import os
+import re
+import sqlite3
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlencode, urlparse
+
+from app import io_utils, ui
+from database import DEFAULT_DB_PATH, db_session, init_db
+from database import repositories as repo
+
+
+def _to_int(val: str | None) -> int | None:
+    if val is None or not str(val).strip():
+        return None
+    return int(str(val).strip())
+
+
+def _redirect(location: str, msg: str = "", err: str = "") -> tuple[int, list[tuple[str, str]], bytes]:
+    params = {}
+    if msg:
+        params["msg"] = msg
+    if err:
+        params["err"] = err
+    if params:
+        sep = "&" if "?" in location else "?"
+        location = f"{location}{sep}{urlencode(params)}"
+    return 303, [("Location", location)], b""
+
+
+def _html_response(html_body: str, status: int = 200) -> tuple[int, list[tuple[str, str]], bytes]:
+    return status, [("Content-Type", "text/html; charset=utf-8")], html_body.encode("utf-8")
+
+
+def _file_response(
+    data: bytes,
+    filename: str,
+    content_type: str = "application/octet-stream",
+) -> tuple[int, list[tuple[str, str]], bytes]:
+    safe_name = filename.replace('"', "")
+    headers = [
+        ("Content-Type", content_type),
+        ("Content-Disposition", f'attachment; filename="{safe_name}"'),
+    ]
+    return 200, headers, data
+
+
+def _friendly_db_error(exc: Exception) -> str:
+    if isinstance(exc, sqlite3.IntegrityError):
+        msg = str(exc)
+        if "UNIQUE constraint failed" in msg:
+            return "Cet enregistrement existe déjà (nom ou numéro CNI/électeur en doublon)."
+        return f"Contrainte de base de données non respectée : {msg}"
+    return str(exc)
+
+
+class RouterApp:
+    """Routeur HTTP découplé du serveur pour exécution directe et tests unitaires."""
+
+    def __init__(
+        self,
+        db_path: Path | str = DEFAULT_DB_PATH,
+        uploads_dir: Path | str = io_utils.UPLOADS_DIR,
+        require_auth: bool = True,
+    ) -> None:
+        self.db_path = db_path
+        self.uploads_dir = Path(uploads_dir)
+        self.require_auth = require_auth
+        self.auth_user = os.environ.get("YOU_IMMO_USER", "admin")
+        self.auth_pass = os.environ.get("YOU_IMMO_PASS", "youimmo2027")
+        self.secret_key = os.environ.get("YOU_IMMO_SECRET", "you-immo-2027-secret-key").encode("utf-8")
+        init_db(self.db_path, seed=True)
+
+    def _sign_session(self, username: str) -> str:
+        sig = hmac.new(self.secret_key, username.encode("utf-8"), hashlib.sha256).hexdigest()
+        return f"{username}:{sig}"
+
+    def _is_authenticated(self, cookie_header: str) -> bool:
+        if not self.require_auth:
+            return True
+        if not cookie_header:
+            return False
+        cookie = SimpleCookie()
+        cookie.load(cookie_header)
+        morsel = cookie.get("you_immo_session")
+        if not morsel:
+            return False
+        expected = self._sign_session(self.auth_user)
+        return hmac.compare_digest(morsel.value, expected)
+
+    def handle(
+        self,
+        method: str,
+        raw_path: str,
+        form: dict[str, list[str]] | None = None,
+        files: dict[str, dict[str, Any]] | None = None,
+        cookie_header: str = "",
+    ) -> tuple[int, list[tuple[str, str]], bytes]:
+        parsed = urlparse(raw_path)
+        path = parsed.path.rstrip("/") or "/"
+        qs = parse_qs(parsed.query)
+        msg = qs.get("msg", [""])[0]
+        err = qs.get("err", [""])[0]
+        form = form or {}
+        files = files or {}
+
+        def fget(key: str, default: str = "") -> str:
+            vals = form.get(key)
+            return vals[0] if vals else default
+
+        def fget_list(key: str) -> list[int]:
+            return [int(v) for v in form.get(key, []) if v.strip().isdigit()]
+
+        # Routes d'authentification publiques
+        if path == "/login":
+            if method == "GET":
+                return _html_response(ui.layout.render_login_page(err=err))
+            if method == "POST":
+                u = fget("username").strip()
+                p = fget("password")
+                if hmac.compare_digest(u, self.auth_user) and hmac.compare_digest(p, self.auth_pass):
+                    token = self._sign_session(self.auth_user)
+                    return 303, [
+                        ("Location", "/"),
+                        ("Set-Cookie", f"you_immo_session={token}; Path=/; HttpOnly; SameSite=Lax"),
+                    ], b""
+                return _redirect("/login", err="Identifiant ou mot de passe incorrect.")
+
+        if path == "/logout":
+            return 303, [
+                ("Location", "/login"),
+                ("Set-Cookie", "you_immo_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"),
+            ], b""
+
+        if not self._is_authenticated(cookie_header):
+            return _redirect("/login")
+
+        with db_session(self.db_path) as conn:
+            stats = repo.get_global_stats(conn)
+
+            # -------------------- GET ROUTES --------------------
+            if method == "GET":
+                if path == "/":
+                    communes = repo.list_communes(conn)
+                    return _html_response(ui.render_communes_home(communes, stats, msg=msg, err=err))
+
+                if m := re.fullmatch(r"/communes/(\d+)", path):
+                    commune_id = int(m.group(1))
+                    commune = repo.get_commune(conn, commune_id)
+                    if not commune:
+                        return _html_response("<h1>Commune introuvable</h1>", 404)
+                    sc_id = _to_int(qs.get("sous_commune_id", [None])[0])
+                    tab = qs.get("tab", ["quartiers"])[0]
+                    sous_communes = repo.list_sous_communes(conn, commune_id)
+                    quartiers = repo.list_quartiers(conn, commune_id, sous_commune_id=sc_id)
+                    lieux = repo.list_lieux_de_vote(conn, commune_id)
+                    return _html_response(
+                        ui.render_commune_detail(
+                            commune, sous_communes, quartiers, lieux, stats,
+                            selected_sc_id=sc_id, active_tab=tab, msg=msg, err=err,
+                        )
+                    )
+
+                if m := re.fullmatch(r"/quartiers/(\d+)", path):
+                    quartier_id = int(m.group(1))
+                    quartier = repo.get_quartier(conn, quartier_id)
+                    if not quartier:
+                        return _html_response("<h1>Quartier introuvable</h1>", 404)
+                    responsables = repo.list_militants_by_quartier(conn, quartier_id, only_responsables=True)
+                    militants = repo.list_militants_by_quartier(conn, quartier_id, only_responsables=None)
+                    lieux_rattaches = repo.get_lieux_vote_for_quartier(conn, quartier_id)
+                    lieux_commune = repo.list_lieux_de_vote(conn, quartier["commune_id"])
+                    return _html_response(
+                        ui.render_quartier_detail(
+                            quartier, responsables, militants, lieux_rattaches, lieux_commune, stats, msg=msg, err=err
+                        )
+                    )
+
+                if m := re.fullmatch(r"/lieux-de-vote/(\d+)", path):
+                    lv_id = int(m.group(1))
+                    lieu = repo.get_lieu_de_vote(conn, lv_id)
+                    if not lieu:
+                        return _html_response("<h1>Lieu de vote introuvable</h1>", 404)
+                    quartiers_lies = repo.get_quartiers_for_lieu_vote(conn, lv_id)
+                    tous_quartiers = repo.list_quartiers(conn, lieu["commune_id"])
+                    militants = repo.list_militants_by_lieu_vote(conn, lv_id)
+                    return _html_response(
+                        ui.render_lieu_vote_detail(
+                            lieu, quartiers_lies, tous_quartiers, militants, stats, msg=msg, err=err
+                        )
+                    )
+
+                if path == "/audiences":
+                    audiences = repo.list_audiences(conn)
+                    return _html_response(ui.render_audiences_page(audiences, stats, msg=msg, err=err))
+
+                if m := re.fullmatch(r"/audiences/(\d+)", path):
+                    aud_id = int(m.group(1))
+                    audience = repo.get_audience(conn, aud_id)
+                    if not audience:
+                        return _html_response("<h1>Audience introuvable</h1>", 404)
+                    participants = repo.list_audience_participants(conn, aud_id)
+                    militants = repo.list_all_militants(conn)
+                    alliances = repo.list_alliances(conn)
+                    return _html_response(
+                        ui.render_audience_detail(
+                            audience, participants, militants, alliances, stats, msg=msg, err=err
+                        )
+                    )
+
+                if path == "/alliances":
+                    alliances = repo.list_alliances(conn)
+                    communes = repo.list_communes(conn)
+                    quartiers = repo.list_all_quartiers_with_commune(conn)
+                    return _html_response(
+                        ui.render_alliances_page(alliances, communes, quartiers, stats, msg=msg, err=err)
+                    )
+
+                if path == "/transferts":
+                    transferts = repo.list_transferts(conn)
+                    quartiers = repo.list_all_quartiers_with_commune(conn)
+                    lieux = repo.list_lieux_de_vote(conn)
+                    return _html_response(
+                        ui.render_transferts_page(transferts, quartiers, lieux, stats, msg=msg, err=err)
+                    )
+
+                if path == "/non-votants":
+                    inclure = qs.get("historique", ["0"])[0] == "1"
+                    non_votants = repo.list_non_votants(conn, inclure_transformes=inclure)
+                    quartiers = repo.list_all_quartiers_with_commune(conn)
+                    lieux = repo.list_lieux_de_vote(conn)
+                    return _html_response(
+                        ui.render_non_votants_page(
+                            non_votants, quartiers, lieux, inclure, stats, msg=msg, err=err
+                        )
+                    )
+
+                if path == "/recherche":
+                    q = qs.get("q", [""])[0].strip()
+                    results = repo.search_global(conn, q) if q else None
+                    return _html_response(ui.render_search_page(q, results, stats))
+
+                # --- Documents & Imports/Exports ---
+                if path == "/documents":
+                    cat = qs.get("cat", ["tous"])[0]
+                    documents = repo.list_documents(conn, categorie=cat)
+                    communes = repo.list_communes(conn)
+                    quartiers = repo.list_all_quartiers_with_commune(conn)
+                    return _html_response(
+                        ui.render_documents_page(
+                            documents, communes, quartiers, stats, selected_cat=cat, msg=msg, err=err
+                        )
+                    )
+
+                if m := re.fullmatch(r"/documents/modele/([a-z_]+)", path):
+                    fname, csv_bytes = io_utils.sample_csv_template(m.group(1))
+                    return _file_response(csv_bytes, fname, "text/csv; charset=utf-8")
+
+                if m := re.fullmatch(r"/documents/(\d+)/download", path):
+                    doc = repo.get_document(conn, int(m.group(1)))
+                    if not doc:
+                        return _html_response("<h1>Document introuvable</h1>", 404)
+                    file_path = self.uploads_dir / Path(doc["chemin_stockage"]).name
+                    if not file_path.is_file():
+                        return _html_response("<h1>Fichier absent sur le disque</h1>", 404)
+                    return _file_response(file_path.read_bytes(), doc["nom_fichier_original"], doc["mime_type"])
+
+                if path == "/export/militants.csv":
+                    cid = _to_int(qs.get("commune_id", [None])[0])
+                    qid = _to_int(qs.get("quartier_id", [None])[0])
+                    rows = repo.export_militants_rows(conn, commune_id=cid, quartier_id=qid)
+                    headers = [
+                        "prenom", "nom", "telephone", "numero_cni", "numero_electeur",
+                        "commune", "sous_commune", "quartier", "lieu_de_vote",
+                        "responsable", "coordinateur", "fonction", "statut_electoral", "notes",
+                    ]
+                    data = [[r[h] for h in headers] for r in rows]
+                    return _file_response(io_utils.rows_to_csv_bytes(headers, data), "militants_you_immo.csv", "text/csv; charset=utf-8")
+
+                if path == "/export/quartiers.csv":
+                    cid = _to_int(qs.get("commune_id", [None])[0])
+                    rows = repo.export_quartiers_rows(conn, commune_id=cid)
+                    headers = ["commune", "sous_commune", "quartier", "population_estimee", "nb_responsables", "nb_militants", "nb_votants"]
+                    data = [[r[h] for h in headers] for r in rows]
+                    return _file_response(io_utils.rows_to_csv_bytes(headers, data), "quartiers_you_immo.csv", "text/csv; charset=utf-8")
+
+                if path == "/export/lieux-vote.csv":
+                    rows = repo.list_lieux_de_vote(conn)
+                    headers = ["commune", "lieu_de_vote", "adresse", "nombre_bureaux", "quartiers_rattaches"]
+                    data = []
+                    for r in rows:
+                        qs_lies = ", ".join(q["nom"] for q in repo.get_quartiers_for_lieu_vote(conn, r["id"]))
+                        data.append([r["commune_nom"], r["nom"], r["adresse"], r["nombre_bureaux"], qs_lies])
+                    return _file_response(io_utils.rows_to_csv_bytes(headers, data), "lieux_de_vote_you_immo.csv", "text/csv; charset=utf-8")
+
+                if path == "/export/non-votants.csv":
+                    rows = repo.list_non_votants(conn, inclure_transformes=True)
+                    headers = ["prenom", "nom", "telephone", "numero_cni", "commune", "quartier", "statut_electoral", "transforme_en_votant", "date_validation_votant", "observations"]
+                    data = [
+                        [r["prenom"], r["nom"], r["telephone"], r["numero_cni"], r["commune_nom"], r["quartier_nom"],
+                         r["statut_electoral"], "Oui" if r["transforme_en_votant"] else "Non", r["date_validation_votant"], r["observations"]]
+                        for r in rows
+                    ]
+                    return _file_response(io_utils.rows_to_csv_bytes(headers, data), "cartes_non_votants.csv", "text/csv; charset=utf-8")
+
+                if path == "/export/transferts.csv":
+                    rows = repo.list_transferts(conn)
+                    headers = ["prenom", "nom", "telephone", "numero_cni", "commune_origine", "lieu_vote_origine", "commune_cible", "quartier", "lieu_vote_cible", "statut", "date_demande", "date_validation"]
+                    data = [
+                        [r["prenom"], r["nom"], r["telephone"], r["numero_cni"], r["commune_origine"], r["lieu_vote_origine"],
+                         r["commune_cible_nom"], r["quartier_nom"], r["lieu_vote_cible_nom"], r["statut"], r["date_demande"], r["date_validation"]]
+                        for r in rows
+                    ]
+                    return _file_response(io_utils.rows_to_csv_bytes(headers, data), "transferts_you_immo.csv", "text/csv; charset=utf-8")
+
+                if path == "/export/alliances.csv":
+                    rows = repo.list_alliances(conn)
+                    headers = ["organisation", "leader", "telephone", "commune", "quartier", "poids_electoral_estime", "statut", "date_accord", "notes"]
+                    data = [
+                        [r["nom_organisation"], r["leader_nom"], r["telephone"], r["commune_nom"], r["quartier_nom"],
+                         r["poids_electoral_estime"], r["statut"], r["date_accord"], r["notes"]]
+                        for r in rows
+                    ]
+                    return _file_response(io_utils.rows_to_csv_bytes(headers, data), "alliances_you_immo.csv", "text/csv; charset=utf-8")
+
+                if path == "/export/audiences.csv":
+                    rows = repo.list_audiences(conn)
+                    headers = ["date_audience", "objet", "lieu", "nb_participants", "compte_rendu", "decisions_actions"]
+                    data = [[r[h] for h in headers] for r in rows]
+                    return _file_response(io_utils.rows_to_csv_bytes(headers, data), "audiences_you_immo.csv", "text/csv; charset=utf-8")
+
+                if path == "/export/sauvegarde.db":
+                    db_file = Path(self.db_path)
+                    if not db_file.is_file():
+                        return _html_response("<h1>Base introuvable</h1>", 404)
+                    return _file_response(db_file.read_bytes(), "campagne_you_immo_sauvegarde.db", "application/x-sqlite3")
+
+                return _html_response("<h1>Page introuvable</h1>", 404)
+
+            # -------------------- POST ROUTES --------------------
+            if method == "POST":
+                try:
+                    if path == "/communes/create":
+                        repo.create_commune(
+                            conn,
+                            nom=fget("nom"),
+                            departement=fget("departement", "Keur Massar"),
+                            est_cible_principale=fget("est_cible_principale") == "1",
+                        )
+                        return _redirect("/", msg="Commune ajoutée avec succès.")
+
+                    if m := re.fullmatch(r"/communes/(\d+)/sous-communes/create", path):
+                        cid = int(m.group(1))
+                        repo.create_sous_commune(conn, cid, fget("nom"), fget("description"))
+                        return _redirect(f"/communes/{cid}#sous-communes", msg="Sous-commune ajoutée.")
+
+                    if m := re.fullmatch(r"/communes/(\d+)/quartiers/create", path):
+                        cid = int(m.group(1))
+                        repo.create_quartier(
+                            conn,
+                            commune_id=cid,
+                            nom=fget("nom"),
+                            sous_commune_id=_to_int(fget("sous_commune_id")),
+                            population_estimee=_to_int(fget("population_estimee")),
+                            lieu_vote_ids=fget_list("lieu_vote_ids"),
+                        )
+                        return _redirect(f"/communes/{cid}#quartiers", msg="Quartier ajouté avec succès.")
+
+                    if m := re.fullmatch(r"/communes/(\d+)/lieux/create", path):
+                        cid = int(m.group(1))
+                        repo.create_lieu_de_vote(
+                            conn,
+                            commune_id=cid,
+                            nom=fget("nom"),
+                            adresse=fget("adresse"),
+                            nombre_bureaux=_to_int(fget("nombre_bureaux")) or 1,
+                            quartier_ids=fget_list("quartier_ids"),
+                        )
+                        return _redirect(f"/communes/{cid}#lieux-vote", msg="Lieu de vote ajouté avec succès.")
+
+                    if m := re.fullmatch(r"/quartiers/(\d+)/militants/create", path):
+                        qid = int(m.group(1))
+                        est_resp = fget("est_responsable") == "1"
+                        est_coord = fget("est_coordinateur") == "1"
+                        statut = fget("statut_electoral", "votant_disponible")
+                        repo.create_militant(
+                            conn,
+                            prenom=fget("prenom"),
+                            nom=fget("nom"),
+                            quartier_id=qid,
+                            telephone=fget("telephone"),
+                            numero_cni=fget("numero_cni"),
+                            lieu_vote_id=_to_int(fget("lieu_vote_id")),
+                            est_responsable=est_resp,
+                            est_coordinateur=est_coord,
+                            fonction=fget("fonction"),
+                            statut_electoral=statut,
+                        )
+                        label = "Responsable" if est_resp else "Militant"
+                        return _redirect(f"/quartiers/{qid}", msg=f"{label} ajouté avec succès.")
+
+                    if m := re.fullmatch(r"/militants/(\d+)/promouvoir", path):
+                        mid = int(m.group(1))
+                        qid = _to_int(fget("quartier_id"))
+                        repo.promote_militant_responsable(conn, mid)
+                        target = f"/quartiers/{qid}" if qid else "/"
+                        return _redirect(target, msg="Militant promu responsable du quartier.")
+
+                    if m := re.fullmatch(r"/militants/(\d+)/delete", path):
+                        mid = int(m.group(1))
+                        qid = _to_int(fget("quartier_id"))
+                        repo.delete_militant(conn, mid)
+                        target = f"/quartiers/{qid}" if qid else "/"
+                        return _redirect(target, msg="Militant supprimé.")
+
+                    if m := re.fullmatch(r"/lieux-de-vote/(\d+)/link-quartier", path):
+                        lvid = int(m.group(1))
+                        qid = _to_int(fget("quartier_id"))
+                        if qid:
+                            repo.link_quartier_lieu_vote(conn, qid, lvid)
+                        return _redirect(f"/lieux-de-vote/{lvid}", msg="Quartier rattaché à ce lieu de vote.")
+
+                    if m := re.fullmatch(r"/lieux-de-vote/(\d+)/unlink-quartier", path):
+                        lvid = int(m.group(1))
+                        qid = _to_int(fget("quartier_id"))
+                        if qid:
+                            repo.unlink_quartier_lieu_vote(conn, qid, lvid)
+                        return _redirect(f"/lieux-de-vote/{lvid}", msg="Quartier retiré de ce lieu de vote.")
+
+                    if path == "/audiences/create":
+                        aud_id = repo.create_audience(
+                            conn,
+                            objet=fget("objet"),
+                            date_audience=fget("date_audience"),
+                            lieu=fget("lieu", "Bureau You Immo"),
+                            compte_rendu=fget("compte_rendu"),
+                            decisions_actions=fget("decisions_actions"),
+                        )
+                        return _redirect(f"/audiences/{aud_id}", msg="Audience enregistrée. Vous pouvez ajouter les participants.")
+
+                    if m := re.fullmatch(r"/audiences/(\d+)/participants/add", path):
+                        aud_id = int(m.group(1))
+                        repo.add_audience_participant(
+                            conn,
+                            audience_id=aud_id,
+                            type_participant=fget("type_participant", "autre"),
+                            militant_id=_to_int(fget("militant_id")),
+                            alliance_id=_to_int(fget("alliance_id")),
+                            nom_libre=fget("nom_libre"),
+                            telephone_libre=fget("telephone_libre"),
+                            role_ou_remarque=fget("role_ou_remarque"),
+                        )
+                        return _redirect(f"/audiences/{aud_id}", msg="Participant ajouté à l'audience.")
+
+                    if path == "/alliances/create":
+                        repo.create_alliance(
+                            conn,
+                            nom_organisation=fget("nom_organisation"),
+                            leader_nom=fget("leader_nom"),
+                            telephone=fget("telephone"),
+                            commune_id=_to_int(fget("commune_id")),
+                            quartier_id=_to_int(fget("quartier_id")),
+                            poids_electoral_estime=_to_int(fget("poids_electoral_estime")),
+                            statut=fget("statut", "en_discussion"),
+                            notes=fget("notes"),
+                        )
+                        return _redirect("/alliances", msg="Alliance enregistrée.")
+
+                    if m := re.fullmatch(r"/alliances/(\d+)/statut", path):
+                        aid = int(m.group(1))
+                        repo.update_alliance_statut(conn, aid, fget("statut"))
+                        return _redirect("/alliances", msg="Statut de l'alliance mis à jour.")
+
+                    if m := re.fullmatch(r"/alliances/(\d+)/delete", path):
+                        repo.delete_alliance(conn, int(m.group(1)))
+                        return _redirect("/alliances", msg="Alliance supprimée.")
+
+                    if m := re.fullmatch(r"/audiences/(\d+)/delete", path):
+                        repo.delete_audience(conn, int(m.group(1)))
+                        return _redirect("/audiences", msg="Audience supprimée.")
+
+                    if path == "/transferts/create":
+                        qid = _to_int(fget("quartier_id"))
+                        if not qid:
+                            raise ValueError("Le quartier cible est obligatoire.")
+                        repo.create_transfert(
+                            conn,
+                            prenom=fget("prenom"),
+                            nom=fget("nom"),
+                            quartier_id=qid,
+                            commune_origine=fget("commune_origine"),
+                            lieu_vote_origine=fget("lieu_vote_origine"),
+                            lieu_vote_cible_id=_to_int(fget("lieu_vote_cible_id")),
+                            telephone=fget("telephone"),
+                            numero_cni=fget("numero_cni"),
+                        )
+                        return _redirect("/transferts", msg="Dossier de changement de lieu de vote ajouté.")
+
+                    if m := re.fullmatch(r"/transferts/(\d+)/statut", path):
+                        tid = int(m.group(1))
+                        repo.update_transfert_statut(
+                            conn,
+                            transfert_id=tid,
+                            statut=fget("statut"),
+                            lieu_vote_cible_id=_to_int(fget("lieu_vote_cible_id")),
+                        )
+                        return _redirect("/transferts", msg="Statut du transfert mis à jour et synchronisé.")
+
+                    if path == "/non-votants/create":
+                        qid = _to_int(fget("quartier_id"))
+                        if not qid:
+                            raise ValueError("Le quartier est obligatoire.")
+                        repo.create_non_votant(
+                            conn,
+                            prenom=fget("prenom"),
+                            nom=fget("nom"),
+                            quartier_id=qid,
+                            telephone=fget("telephone"),
+                            numero_cni=fget("numero_cni"),
+                            observations=fget("observations"),
+                        )
+                        return _redirect("/non-votants", msg="Carte non-votant enregistrée et rattachée au quartier.")
+
+                    if m := re.fullmatch(r"/non-votants/(\d+)/en-cours", path):
+                        nv_id = int(m.group(1))
+                        repo.mark_non_votant_en_cours(conn, nv_id)
+                        return _redirect("/non-votants", msg="Dossier marqué en cours d'inscription.")
+
+                    if m := re.fullmatch(r"/non-votants/(\d+)/transformer", path):
+                        nv_id = int(m.group(1))
+                        repo.transformer_non_votant_en_votant(
+                            conn,
+                            suivi_id=nv_id,
+                            lieu_vote_id=_to_int(fget("lieu_vote_id")),
+                        )
+                        return _redirect(
+                            "/non-votants",
+                            msg="Carte transformée en Votant disponible et synchronisée dans la base des militants du quartier.",
+                        )
+
+                    if path == "/documents/upload":
+                        up = files.get("fichier_doc")
+                        if not up or not up.get("filename"):
+                            raise ValueError("Veuillez sélectionner un fichier à importer.")
+                        stored_name, size_bytes = io_utils.save_uploaded_file(
+                            up["filename"], up["data"], uploads_dir=self.uploads_dir
+                        )
+                        repo.create_document(
+                            conn,
+                            titre=fget("titre"),
+                            nom_fichier_original=up["filename"],
+                            chemin_stockage=stored_name,
+                            mime_type=up.get("content_type", "application/octet-stream"),
+                            taille_octets=size_bytes,
+                            categorie=fget("categorie", "general"),
+                            commune_id=_to_int(fget("commune_id")),
+                            quartier_id=_to_int(fget("quartier_id")),
+                            notes=fget("notes"),
+                        )
+                        return _redirect("/documents", msg=f"Document « {up['filename']} » importé avec succès.")
+
+                    if m := re.fullmatch(r"/documents/(\d+)/delete", path):
+                        deleted = repo.delete_document(conn, int(m.group(1)))
+                        if deleted:
+                            io_utils.remove_uploaded_file(deleted["chemin_stockage"], uploads_dir=self.uploads_dir)
+                        return _redirect("/documents", msg="Document supprimé.")
+
+                    if path in ("/import/csv", "/import/liste"):
+                        up = files.get("fichier_csv")
+                        if not up or not up.get("data"):
+                            raise ValueError("Veuillez sélectionner un fichier CSV ou Excel (.xlsx) à importer.")
+                        parsed_rows = io_utils.parse_spreadsheet_dicts(up.get("filename", ""), up["data"])
+                        if not parsed_rows:
+                            raise ValueError("Le fichier est vide ou illisible.")
+                        summary = repo.import_rows_csv(
+                            conn,
+                            import_type=fget("import_type", "militants"),
+                            rows=parsed_rows,
+                            default_quartier_id=_to_int(fget("default_quartier_id")),
+                            default_commune_id=_to_int(fget("default_commune_id")),
+                        )
+                        target = fget("redirect_to") or "/documents"
+                        msg_res = f"Import terminé : {summary['imported']} ligne(s) importée(s), {summary['skipped']} ignorée(s)."
+                        if summary["errors"] and summary["imported"] == 0:
+                            return _redirect(target, err=f"{msg_res} Détail : {summary['errors'][0]}")
+                        return _redirect(target, msg=msg_res)
+
+                    if path == "/import/sauvegarde":
+                        up = files.get("fichier_db")
+                        if not up or not up.get("data"):
+                            raise ValueError("Veuillez sélectionner un fichier .db à restaurer.")
+                        raw_db = up["data"]
+                        if not raw_db.startswith(b"SQLite format 3\x00"):
+                            raise ValueError("Le fichier fourni n'est pas une base SQLite valide.")
+                        tmp_db = Path(self.db_path).with_suffix(".db.tmp")
+                        tmp_db.write_bytes(raw_db)
+                        try:
+                            check_conn = sqlite3.connect(str(tmp_db))
+                            res = check_conn.execute("PRAGMA integrity_check;").fetchone()
+                            check_conn.close()
+                            if not res or res[0] != "ok":
+                                raise ValueError("La sauvegarde .db est corrompue.")
+                            conn.commit()
+                            conn.close()
+                            tmp_db.replace(Path(self.db_path))
+                            init_db(self.db_path, seed=False)
+                        finally:
+                            if tmp_db.exists():
+                                tmp_db.unlink()
+                        return _redirect("/documents", msg="Sauvegarde SQLite restaurée avec succès.")
+
+                    return _html_response("<h1>Route POST introuvable</h1>", 404)
+                except Exception as exc:
+                    referer = fget("_referer") or "/"
+                    return _redirect(referer, err=_friendly_db_error(exc))
+
+        return _html_response("<h1>Méthode non supportée</h1>", 405)
+
+
+def make_wsgi_app(router: RouterApp):
+    """Retourne une application WSGI standard compatible PythonAnywhere."""
+    from http import HTTPStatus
+
+    def application(environ: dict[str, Any], start_response: Any) -> list[bytes]:
+        method = environ.get("REQUEST_METHOD", "GET").upper()
+        path_info = environ.get("PATH_INFO", "/")
+        query_string = environ.get("QUERY_STRING", "")
+        raw_path = f"{path_info}?{query_string}" if query_string else path_info
+        cookie_hdr = environ.get("HTTP_COOKIE", "")
+
+        form: dict[str, list[str]] = {}
+        files: dict[str, dict[str, Any]] = {}
+        if method == "POST":
+            try:
+                length = int(environ.get("CONTENT_LENGTH") or "0")
+            except ValueError:
+                length = 0
+            raw_bytes = environ["wsgi.input"].read(length) if length > 0 else b""
+            content_type = environ.get("CONTENT_TYPE", "")
+            if content_type.lower().startswith("multipart/form-data"):
+                form, files = io_utils.parse_multipart_form(content_type, raw_bytes)
+            else:
+                form = parse_qs(raw_bytes.decode("utf-8", errors="replace"), keep_blank_values=True)
+            if "_referer" not in form and environ.get("HTTP_REFERER"):
+                form["_referer"] = [environ["HTTP_REFERER"]]
+
+        status_code, headers, body = router.handle(
+            method, raw_path, form=form, files=files, cookie_header=cookie_hdr
+        )
+        try:
+            phrase = HTTPStatus(status_code).phrase
+        except ValueError:
+            phrase = "OK"
+        headers_with_len = list(headers) + [("Content-Length", str(len(body)))]
+        start_response(f"{status_code} {phrase}", headers_with_len)
+        return [body]
+
+    return application
+
+
+def make_handler(router: RouterApp) -> type[BaseHTTPRequestHandler]:
+    class CampaignRequestHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            cookie_hdr = self.headers.get("Cookie", "")
+            status, headers, body = router.handle("GET", self.path, cookie_header=cookie_hdr)
+            self._send(status, headers, body)
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw_bytes = self.rfile.read(length) if length > 0 else b""
+            content_type = self.headers.get("Content-Type", "")
+            cookie_hdr = self.headers.get("Cookie", "")
+            files: dict[str, dict[str, Any]] = {}
+            if content_type.lower().startswith("multipart/form-data"):
+                form, files = io_utils.parse_multipart_form(content_type, raw_bytes)
+            else:
+                form = parse_qs(raw_bytes.decode("utf-8", errors="replace"), keep_blank_values=True)
+            if "_referer" not in form and "Referer" in self.headers:
+                form["_referer"] = [self.headers["Referer"]]
+            status, headers, body = router.handle("POST", self.path, form=form, files=files, cookie_header=cookie_hdr)
+            self._send(status, headers, body)
+
+        def _send(self, status: int, headers: list[tuple[str, str]], body: bytes) -> None:
+            self.send_response(status)
+            for k, v in headers:
+                self.send_header(k, v)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            if body:
+                self.wfile.write(body)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    return CampaignRequestHandler
+
+
+def run_server(
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    db_path: Path | str = DEFAULT_DB_PATH,
+) -> None:
+    router = RouterApp(db_path=db_path)
+    server = ThreadingHTTPServer((host, port), make_handler(router))
+    print(f"Plateforme You Immo 2027 lancée sur http://{host}:{port}")
+    print(f"Base de données SQLite : {Path(db_path).resolve()}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nArrêt du serveur.")
+    finally:
+        server.server_close()
