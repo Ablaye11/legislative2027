@@ -1001,12 +1001,6 @@ def render_layout(
       <span class="nav-link-left">{ICONS['folder']}<span>Documents</span></span>
       <span class="nav-pill">{stats.get('total_documents', 0)}</span>
     </a>
-
-    <div class="nav-group-label">Fichiers</div>
-    <a class="{nav_cls('documents')}" href="/documents">
-      <span class="nav-link-left">{ICONS['folder']}<span>Documents</span></span>
-      <span class="nav-pill">{stats.get('total_documents', 0)}</span>
-    </a>
     <a class="nav-link" href="/logout" style="margin-top:auto; color:#fca5a5;">
       <span class="nav-link-left"><span>Déconnexion</span></span>
     </a>
