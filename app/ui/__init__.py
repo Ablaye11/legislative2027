@@ -5,6 +5,7 @@ from .bureau import (
     render_audience_detail,
     render_audiences_page,
     render_search_page,
+    render_users_page,
 )
 from .documents import render_documents_page
 from .militants import render_non_votants_page, render_transferts_page
@@ -27,5 +28,6 @@ __all__ = [
     "render_alliances_page",
     "render_search_page",
     "render_documents_page",
+    "render_users_page",
 ]
 

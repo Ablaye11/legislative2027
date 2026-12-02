@@ -14,10 +14,13 @@ DEFAULT_DB_PATH = Path(os.environ.get("YOU_IMMO_DB", PROJECT_ROOT / "campagne_yo
 
 
 def get_connection(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
-    """Ouvre une connexion SQLite avec clés étrangères activées."""
+    """Ouvre une connexion SQLite optimisée avec clés étrangères et mode WAL."""
     conn = sqlite3.connect(str(db_path))
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
+    conn.execute("PRAGMA temp_store = MEMORY;")
     return conn
 
 
@@ -44,6 +47,16 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
             count = conn.execute("SELECT COUNT(*) FROM communes").fetchone()[0]
             if count == 0:
                 _seed_initial_data(conn)
+        user_count = conn.execute("SELECT COUNT(*) FROM utilisateurs").fetchone()[0]
+        if user_count == 0:
+            from .repositories import hash_password
+
+            default_user = os.environ.get("YOU_IMMO_USER", "admin")
+            default_pass = os.environ.get("YOU_IMMO_PASS", "youimmo2027")
+            conn.execute(
+                "INSERT INTO utilisateurs (username, nom_complet, role, password_hash, actif) VALUES (?, ?, 'admin', ?, 1)",
+                (default_user, "Administrateur You Immo", hash_password(default_pass)),
+            )
 
 
 def _seed_initial_data(conn: sqlite3.Connection) -> None:

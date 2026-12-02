@@ -173,6 +173,19 @@ CREATE TABLE IF NOT EXISTS alliances (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- ============================================================================
+-- BLOC 3C — COMPTES UTILISATEURS (MULTI-UTILISATEURS)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS utilisateurs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    nom_complet TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'agent' CHECK (role IN ('admin', 'coordinateur', 'agent')),
+    password_hash TEXT NOT NULL,
+    actif INTEGER NOT NULL DEFAULT 1 CHECK (actif IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Section Mère : Audience au bureau
 CREATE TABLE IF NOT EXISTS audiences (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -214,6 +227,19 @@ CREATE TABLE IF NOT EXISTS documents (
     mime_type TEXT NOT NULL DEFAULT 'application/octet-stream',
     taille_octets INTEGER NOT NULL DEFAULT 0,
     notes TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============================================================================
+-- BLOC 3C — COMPTES UTILISATEURS (MULTI-UTILISATEURS)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS utilisateurs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL UNIQUE,
+    nom_complet TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'agent' CHECK (role IN ('admin', 'coordinateur', 'agent')),
+    password_hash TEXT NOT NULL,
+    actif INTEGER NOT NULL DEFAULT 1 CHECK (actif IN (0, 1)),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

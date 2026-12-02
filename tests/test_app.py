@@ -392,6 +392,25 @@ class TestYouImmoCampaign(unittest.TestCase):
         self.assertTrue(str(captured["status"]).startswith("200"))
         self.assertIn("You Immo 2027", body.decode("utf-8"))
 
+    def test_multi_utilisateurs(self) -> None:
+        st, _, body = self.router.handle("GET", "/utilisateurs")
+        self.assertEqual(st, 200)
+        self.assertIn("Comptes Utilisateurs", body.decode("utf-8"))
+
+        st, _, _ = self.router.handle(
+            "POST",
+            "/utilisateurs/create",
+            form={"username": ["moussa.diop"], "nom_complet": ["Moussa Diop"], "role": ["coordinateur"], "password": ["pass1234"]},
+        )
+        self.assertEqual(st, 303)
+
+        auth_router = RouterApp(db_path=self.db_path, uploads_dir=self.uploads_dir, require_auth=True)
+        st, hdrs, _ = auth_router.handle("POST", "/login", form={"username": ["moussa.diop"], "password": ["pass1234"]})
+        self.assertEqual(st, 303)
+        cookie_hdr = dict(hdrs)["Set-Cookie"].split(";")[0]
+        st, _, _ = auth_router.handle("GET", "/", cookie_header=cookie_hdr)
+        self.assertEqual(st, 200)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

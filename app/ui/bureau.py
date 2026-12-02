@@ -300,3 +300,76 @@ def render_search_page(
                         f"<div class=\"table-wrap\"><table><thead><tr><th>Organisation</th><th>Leader</th><th>Statut</th></tr></thead><tbody>{a_rows}</tbody></table></div>"),
     )
     return render_layout(f"Recherche : {query}", "recherche", stats, body)
+
+
+def render_users_page(
+    users: list[sqlite3.Row],
+    stats: dict[str, int],
+    msg: str = "",
+    err: str = "",
+) -> str:
+    role_badges = {
+        "admin": ("Administrateur", "badge-purple"),
+        "coordinateur": ("Coordinateur", "badge-blue"),
+        "agent": ("Agent de saisie", "badge-gray"),
+    }
+    rows = ""
+    for u in users:
+        r_label, r_css = role_badges.get(u["role"], (u["role"], "badge-gray"))
+        statut_badge = (
+            '<span class="badge badge-green"><span class="badge-dot"></span>Actif</span>'
+            if u["actif"]
+            else '<span class="badge badge-red"><span class="badge-dot"></span>Désactivé</span>'
+        )
+        rows += f"""
+        <tr>
+          <td><div class="person-cell">{avatar_person(u['nom_complet'], '')}<div><strong>{e(u['nom_complet'])}</strong><br><span class="muted">@{e(u['username'])}</span></div></div></td>
+          <td><span class="badge {r_css}">{e(r_label)}</span></td>
+          <td>{statut_badge}</td>
+          <td>{e(u['created_at'])}</td>
+          <td>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <form method="POST" action="/utilisateurs/{u['id']}/toggle" style="display:inline;">
+                <button type="submit" class="btn btn-sm btn-secondary">{'Désactiver' if u['actif'] else 'Activer'}</button>
+              </form>
+              <form method="POST" action="/utilisateurs/{u['id']}/delete" onsubmit="return confirm('Supprimer ce compte ?');" style="display:inline;">
+                <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+              </form>
+            </div>
+          </td>
+        </tr>"""
+
+    add_form = """
+    <form method="POST" action="/utilisateurs/create">
+      <div class="form-grid">
+        <div class="form-field"><label>Identifiant (connexion) *</label><input type="text" name="username" placeholder="Ex: moussa.diop" required></div>
+        <div class="form-field"><label>Nom complet *</label><input type="text" name="nom_complet" placeholder="Ex: Moussa Diop" required></div>
+        <div class="form-field">
+          <label>Rôle *</label>
+          <select name="role">
+            <option value="coordinateur">Coordinateur</option>
+            <option value="agent">Agent de saisie</option>
+            <option value="admin">Administrateur</option>
+          </select>
+        </div>
+        <div class="form-field"><label>Mot de passe *</label><input type="password" name="password" placeholder="••••••••" required></div>
+      </div>
+      <div style="margin-top:12px;"><button type="submit" class="btn">Créer le compte</button></div>
+    </form>
+    """
+
+    list_html = f"""
+    {table_toolbar("Filtrer un utilisateur...")}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Utilisateur</th><th>Rôle</th><th>Statut</th><th>Créé le</th><th>Actions</th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table></div>
+    """
+
+    body = section_mere(
+        "Comptes Utilisateurs",
+        "Créez des accès pour vos coordinateurs et agents de saisie.",
+        action_drawer("Ajouter un nouveau compte", add_form, open_by_default=True)
+        + section_fille("1", f"Comptes enregistrés ({len(users)})", "Gérez les accès et les rôles de l'équipe", list_html),
+    )
+    return render_layout("Comptes Utilisateurs", "utilisateurs", stats, body, msg=msg, err=err)

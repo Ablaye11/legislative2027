@@ -2,25 +2,34 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import secrets
 import sqlite3
 from typing import Any
 
 
 # ============================================================================
-# SYNTHÈSE GLOBALE (KPIs)
+# SYNTHÈSE GLOBALE (KPIs) — OPTIMISÉE EN REQUÊTES GROUPÉES
 # ============================================================================
 def get_global_stats(conn: sqlite3.Connection) -> dict[str, int]:
     """Statistiques globales affichées dans le tableau de bord."""
-    row = conn.execute(
+    m_row = conn.execute(
+        """
+        SELECT
+            COUNT(*) AS total_militants,
+            COALESCE(SUM(CASE WHEN statut_electoral = 'votant_disponible' THEN 1 ELSE 0 END), 0) AS total_votants,
+            COALESCE(SUM(CASE WHEN est_responsable = 1 THEN 1 ELSE 0 END), 0) AS total_responsables
+        FROM militants
+        """
+    ).fetchone()
+    other = conn.execute(
         """
         SELECT
             (SELECT COUNT(*) FROM communes) AS total_communes,
             (SELECT COUNT(*) FROM sous_communes) AS total_sous_communes,
             (SELECT COUNT(*) FROM quartiers) AS total_quartiers,
             (SELECT COUNT(*) FROM lieux_de_vote) AS total_lieux_vote,
-            (SELECT COUNT(*) FROM militants) AS total_militants,
-            (SELECT COUNT(*) FROM militants WHERE statut_electoral = 'votant_disponible') AS total_votants,
-            (SELECT COUNT(*) FROM militants WHERE est_responsable = 1) AS total_responsables,
             (SELECT COUNT(*) FROM suivi_non_votants WHERE transforme_en_votant = 0) AS total_non_votants,
             (SELECT COUNT(*) FROM transferts_electoraux WHERE statut != 'valide') AS total_transferts_en_cours,
             (SELECT COUNT(*) FROM alliances) AS total_alliances,
@@ -28,7 +37,9 @@ def get_global_stats(conn: sqlite3.Connection) -> dict[str, int]:
             (SELECT COUNT(*) FROM documents) AS total_documents
         """
     ).fetchone()
-    return dict(row)
+    res = dict(other)
+    res.update(dict(m_row))
+    return res
 
 
 # ============================================================================
@@ -1215,5 +1226,72 @@ def import_rows_csv(
             errors.append(f"Ligne {idx} : {exc}")
 
     return {"imported": imported, "skipped": skipped, "errors": errors[:10]}
+
+
+# ============================================================================
+# BLOC 5 — COMPTES UTILISATEURS (MULTI-UTILISATEURS)
+# ============================================================================
+def hash_password(password: str) -> str:
+    salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return f"{salt}${dk}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    if "$" not in stored_hash:
+        return False
+    salt, expected = stored_hash.split("$", 1)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 100_000).hex()
+    return hmac.compare_digest(dk, expected)
+
+
+def authenticate_user(conn: sqlite3.Connection, username: str, password: str) -> sqlite3.Row | None:
+    row = conn.execute(
+        "SELECT * FROM utilisateurs WHERE LOWER(username) = LOWER(?) AND actif = 1",
+        (username.strip(),),
+    ).fetchone()
+    if row and verify_password(password, row["password_hash"]):
+        return row
+    return None
+
+
+def list_users(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT id, username, nom_complet, role, actif, created_at FROM utilisateurs ORDER BY id ASC"
+    ).fetchall()
+
+
+def create_user(
+    conn: sqlite3.Connection,
+    username: str,
+    password: str,
+    nom_complet: str,
+    role: str = "agent",
+) -> int:
+    username = username.strip()
+    nom_complet = nom_complet.strip()
+    if not username or not password or not nom_complet:
+        raise ValueError("Identifiant, nom complet et mot de passe sont obligatoires.")
+    if role not in ("admin", "coordinateur", "agent"):
+        role = "agent"
+    cur = conn.execute(
+        "INSERT INTO utilisateurs (username, nom_complet, role, password_hash, actif) VALUES (?, ?, ?, ?, 1)",
+        (username, nom_complet, role, hash_password(password)),
+    )
+    return cur.lastrowid
+
+
+def toggle_user_actif(conn: sqlite3.Connection, user_id: int) -> None:
+    conn.execute("UPDATE utilisateurs SET actif = 1 - actif WHERE id = ?", (user_id,))
+
+
+def delete_user(conn: sqlite3.Connection, user_id: int) -> None:
+    total_admins = conn.execute(
+        "SELECT COUNT(*) FROM utilisateurs WHERE role = 'admin' AND actif = 1"
+    ).fetchone()[0]
+    target = conn.execute("SELECT role, actif FROM utilisateurs WHERE id = ?", (user_id,)).fetchone()
+    if target and target["role"] == "admin" and target["actif"] == 1 and total_admins <= 1:
+        raise ValueError("Impossible de supprimer le dernier administrateur actif.")
+    conn.execute("DELETE FROM utilisateurs WHERE id = ?", (user_id,))
 
 

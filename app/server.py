@@ -91,9 +91,10 @@ class RouterApp:
         cookie = SimpleCookie()
         cookie.load(cookie_header)
         morsel = cookie.get("you_immo_session")
-        if not morsel:
+        if not morsel or ":" not in morsel.value:
             return False
-        expected = self._sign_session(self.auth_user)
+        username, _ = morsel.value.split(":", 1)
+        expected = self._sign_session(username)
         return hmac.compare_digest(morsel.value, expected)
 
     def handle(
@@ -126,8 +127,12 @@ class RouterApp:
             if method == "POST":
                 u = fget("username").strip()
                 p = fget("password")
-                if hmac.compare_digest(u, self.auth_user) and hmac.compare_digest(p, self.auth_pass):
-                    token = self._sign_session(self.auth_user)
+                with db_session(self.db_path) as conn:
+                    user_row = repo.authenticate_user(conn, u, p)
+                is_env_admin = hmac.compare_digest(u, self.auth_user) and hmac.compare_digest(p, self.auth_pass)
+                if user_row or is_env_admin:
+                    uname = user_row["username"] if user_row else self.auth_user
+                    token = self._sign_session(uname)
                     return 303, [
                         ("Location", "/"),
                         ("Set-Cookie", f"you_immo_session={token}; Path=/; HttpOnly; SameSite=Lax"),
@@ -247,6 +252,10 @@ class RouterApp:
                     q = qs.get("q", [""])[0].strip()
                     results = repo.search_global(conn, q) if q else None
                     return _html_response(ui.render_search_page(q, results, stats))
+
+                if path == "/utilisateurs":
+                    users = repo.list_users(conn)
+                    return _html_response(ui.render_users_page(users, stats, msg=msg, err=err))
 
                 # --- Documents & Imports/Exports ---
                 if path == "/documents":
@@ -616,6 +625,24 @@ class RouterApp:
                             if tmp_db.exists():
                                 tmp_db.unlink()
                         return _redirect("/documents", msg="Sauvegarde SQLite restaurée avec succès.")
+
+                    if path == "/utilisateurs/create":
+                        repo.create_user(
+                            conn,
+                            username=fget("username"),
+                            password=fget("password"),
+                            nom_complet=fget("nom_complet"),
+                            role=fget("role", "agent"),
+                        )
+                        return _redirect("/utilisateurs", msg="Compte utilisateur créé avec succès.")
+
+                    if m := re.fullmatch(r"/utilisateurs/(\d+)/toggle", path):
+                        repo.toggle_user_actif(conn, int(m.group(1)))
+                        return _redirect("/utilisateurs", msg="Statut du compte mis à jour.")
+
+                    if m := re.fullmatch(r"/utilisateurs/(\d+)/delete", path):
+                        repo.delete_user(conn, int(m.group(1)))
+                        return _redirect("/utilisateurs", msg="Compte supprimé.")
 
                     return _html_response("<h1>Route POST introuvable</h1>", 404)
                 except Exception as exc:
