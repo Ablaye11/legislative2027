@@ -922,6 +922,35 @@ function filterTable(input) {
     tr.style.display = txt.indexOf(q) !== -1 ? '' : 'none';
   });
 }
+
+document.addEventListener('submit', function(ev) {
+  var form = ev.target;
+  if (!form || form.method.toUpperCase() !== 'POST') return;
+  if (form.enctype === 'multipart/form-data' || form.action.indexOf('/login') !== -1) return;
+  ev.preventDefault();
+  var btn = form.querySelector('button[type="submit"]');
+  if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; }
+  var scrollY = window.scrollY;
+  var body = new URLSearchParams(new FormData(form));
+  if (ev.submitter && ev.submitter.name) {
+    body.append(ev.submitter.name, ev.submitter.value);
+  }
+  fetch(form.action, {
+    method: 'POST',
+    body: body,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+  }).then(function(res) { return res.text(); }).then(function(html) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var newMain = doc.querySelector('main.main');
+    var curMain = document.querySelector('main.main');
+    if (newMain && curMain) {
+      curMain.innerHTML = newMain.innerHTML;
+      window.scrollTo(0, scrollY);
+    } else {
+      window.location.reload();
+    }
+  }).catch(function() { form.submit(); });
+});
 </script>
 """
 
