@@ -411,6 +411,64 @@ class TestYouImmoCampaign(unittest.TestCase):
         st, _, _ = auth_router.handle("GET", "/", cookie_header=cookie_hdr)
         self.assertEqual(st, 200)
 
+    def test_audience_liste_numerotee_et_cocher_passe(self) -> None:
+        st, _, _ = self.router.handle(
+            "POST",
+            "/audiences/1/participants/add",
+            form={
+                "type_participant": ["militant"],
+                "prenom_libre": ["Aissatou"],
+                "nom_libre": ["Diallo"],
+                "adresse_libre": ["Nyandioran Lot 45"],
+                "telephone_libre": ["771234567"],
+            },
+        )
+        self.assertEqual(st, 303)
+
+        st, _, body = self.router.handle("GET", "/audiences/1")
+        self.assertEqual(st, 200)
+        html_text = body.decode("utf-8")
+        self.assertIn("N° 1", html_text)
+        self.assertIn("Aissatou Diallo", html_text)
+        self.assertIn("Nyandioran Lot 45", html_text)
+        self.assertIn("Suivant", html_text)
+
+        with db_session(self.db_path) as conn:
+            p = conn.execute("SELECT id, est_passe FROM audience_participants WHERE nom_libre = 'Diallo'").fetchone()
+            self.assertEqual(p["est_passe"], 0)
+            pid = p["id"]
+
+        st, _, _ = self.router.handle("POST", f"/audiences/1/participants/{pid}/toggle-passe")
+        self.assertEqual(st, 303)
+        with db_session(self.db_path) as conn:
+            p2 = conn.execute("SELECT est_passe FROM audience_participants WHERE id = ?", (pid,)).fetchone()
+            self.assertEqual(p2["est_passe"], 1)
+
+    def test_modification_et_suppression_partout(self) -> None:
+        # Modifier commune
+        st, _, _ = self.router.handle("POST", "/communes/2/edit", form={"nom": ["Keur Massar Sud Modifié"], "departement": ["Keur Massar"], "est_cible_principale": ["0"]})
+        self.assertEqual(st, 303)
+        st, _, body = self.router.handle("GET", "/")
+        self.assertIn("Keur Massar Sud Modifié", body.decode("utf-8"))
+
+        # Modifier quartier
+        st, _, _ = self.router.handle("POST", "/quartiers/1/edit", form={"nom": ["Nyandioran Centre"], "population_estimee": ["20000"]})
+        self.assertEqual(st, 303)
+        st, _, body = self.router.handle("GET", "/quartiers/1")
+        self.assertIn("Nyandioran Centre", body.decode("utf-8"))
+
+        # Modifier militant/responsable
+        st, _, _ = self.router.handle("POST", "/militants/1/edit", form={"prenom": ["Moussa"], "nom": ["Diop"], "telephone": ["770001122"], "est_responsable": ["1"], "fonction": ["Chef de zone"], "statut_electoral": ["votant_disponible"]})
+        self.assertEqual(st, 303)
+        st, _, body = self.router.handle("GET", "/quartiers/1")
+        self.assertIn("Chef de zone", body.decode("utf-8"))
+
+        # Modifier alliance
+        st, _, _ = self.router.handle("POST", "/alliances/1/edit", form={"nom_organisation": ["Vision KMN 2027"], "leader_nom": ["Ousmane Sow"], "statut": ["confirmee"]})
+        self.assertEqual(st, 303)
+        st, _, body = self.router.handle("GET", "/alliances")
+        self.assertIn("Vision KMN 2027", body.decode("utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

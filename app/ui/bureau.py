@@ -33,7 +33,15 @@ def render_audiences_page(
           <td><a href="/audiences/{a['id']}"><strong>{e(a['objet'])}</strong></a></td>
           <td>{e(a['lieu'])}</td>
           <td><span class="badge badge-blue"><span class="badge-dot"></span>{a['nb_participants']} participant(s)</span></td>
-          <td><a class="btn btn-sm" href="/audiences/{a['id']}">Gérer participants</a></td>
+          <td>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <a class="btn btn-sm" href="/audiences/{a['id']}">Participants</a>
+              <a class="btn btn-sm btn-secondary" href="/audiences/{a['id']}/edit">Modifier</a>
+              <form method="POST" action="/audiences/{a['id']}/delete" onsubmit="return confirm('Supprimer cette audience ?');" style="display:inline;">
+                <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+              </form>
+            </div>
+          </td>
         </tr>"""
     if not rows:
         rows = '<tr><td colspan="5" class="muted">Aucune audience enregistrée.</td></tr>'
@@ -82,64 +90,77 @@ def render_audience_detail(
     err: str = "",
 ) -> str:
     p_rows = ""
-    for p in participants:
+    suivant_trouve = False
+    for idx, p in enumerate(participants, start=1):
         if p["militant_id"]:
             identite = f"{p['militant_prenom']} {p['militant_nom']}"
-            detail = f"Quartier : {p['militant_quartier'] or '-'} • Tél : {p['militant_tel'] or '-'}"
+            adresse = p["militant_quartier"] or "-"
+            tel = p["militant_tel"]
         elif p["alliance_id"]:
             identite = f"{p['alliance_org']} ({p['alliance_leader']})"
-            detail = f"Alliance • Tél : {p['alliance_tel'] or '-'}"
+            adresse = "Alliance"
+            tel = p["alliance_tel"]
         else:
-            identite = p["nom_libre"] or "-"
-            detail = f"Tél : {p['telephone_libre'] or '-'}"
+            identite = f"{p['prenom_libre'] or ''} {p['nom_libre'] or ''}".strip() or "-"
+            adresse = p["adresse_libre"] or "-"
+            tel = p["telephone_libre"]
+
+        est_passe = bool(p["est_passe"]) if "est_passe" in p.keys() else False
+        if est_passe:
+            statut_badge = '<span class="badge badge-green"><span class="badge-dot"></span>Passé</span>'
+            btn_label = "Décocher"
+            btn_cls = "btn btn-sm btn-secondary"
+            row_style = 'style="opacity:0.7;"'
+        else:
+            if not suivant_trouve:
+                suivant_trouve = True
+                statut_badge = '<span class="badge badge-purple"><span class="badge-dot"></span>Suivant</span>'
+                row_style = 'style="background:#FFF0ED;"'
+            else:
+                statut_badge = '<span class="badge badge-amber"><span class="badge-dot"></span>En attente</span>'
+                row_style = ""
+            btn_label = "✓ Cocher (Passé)"
+            btn_cls = "btn btn-sm"
 
         p_rows += f"""
-        <tr>
-          <td><span class="badge badge-blue"><span class="badge-dot"></span>{e(p['type_participant'].capitalize())}</span></td>
+        <tr {row_style}>
+          <td><strong>N° {idx}</strong></td>
           <td><strong>{e(identite)}</strong></td>
-          <td>{e(detail)}</td>
-          <td>{e(p['role_ou_remarque'] or '-')}</td>
+          <td>{e(adresse)}</td>
+          <td>{phone_link(tel)}</td>
+          <td>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              {statut_badge}
+              <form method="POST" action="/audiences/{audience['id']}/participants/{p['id']}/toggle-passe" style="display:inline;">
+                <button type="submit" class="{btn_cls}">{btn_label}</button>
+              </form>
+              <a class="btn btn-sm btn-secondary" href="/audiences/{audience['id']}/participants/{p['id']}/edit">Modifier</a>
+              <form method="POST" action="/audiences/{audience['id']}/participants/{p['id']}/delete" onsubmit="return confirm('Supprimer ce participant ?');" style="display:inline;">
+                <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+              </form>
+            </div>
+          </td>
         </tr>"""
     if not p_rows:
-        p_rows = '<tr><td colspan="4" class="muted">Aucun participant enregistré pour cette audience.</td></tr>'
-
-    m_options = '<option value="">-- Sélectionner un coordinateur / responsable / militant --</option>'
-    for m in militants:
-        role_hint = "Coordinateur" if m["est_coordinateur"] else ("Responsable" if m["est_responsable"] else "Militant")
-        m_options += f'<option value="{m["id"]}">{e(m["prenom"])} {e(m["nom"])} ({role_hint} - {e(m["quartier_nom"])})</option>'
-
-    a_options = '<option value="">-- Sélectionner une alliance --</option>' + "".join(
-        f'<option value="{al["id"]}">{e(al["nom_organisation"])} ({e(al["leader_nom"])})</option>'
-        for al in alliances
-    )
+        p_rows = '<tr><td colspan="5" class="muted">Aucun participant enregistré pour cette audience.</td></tr>'
 
     add_participant_form = f"""
     <form method="POST" action="/audiences/{audience['id']}/participants/add">
+      <input type="hidden" name="type_participant" value="autre">
       <div class="form-grid">
-        <div class="form-field">
-          <label>Type de participant *</label>
-          <select name="type_participant" required>
-            <option value="coordinateur">Coordinateur</option>
-            <option value="responsable">Responsable</option>
-            <option value="militant">Militant</option>
-            <option value="alliance">Alliance</option>
-            <option value="autre">Autre invité</option>
-          </select>
-        </div>
-        <div class="form-field"><label>Membre existant</label><select name="militant_id">{m_options}</select></div>
-        <div class="form-field"><label>OU Alliance existante</label><select name="alliance_id">{a_options}</select></div>
-        <div class="form-field"><label>OU Nom libre</label><input type="text" name="nom_libre" placeholder="Nom complet"></div>
-        <div class="form-field"><label>Téléphone (si nom libre)</label><input type="text" name="telephone_libre" placeholder="77 ..."></div>
-        <div class="form-field"><label>Rôle / Remarque</label><input type="text" name="role_ou_remarque" placeholder="Ex: Porte-parole"></div>
+        <div class="form-field"><label>Prénom *</label><input type="text" name="prenom_libre" placeholder="Prénom" required></div>
+        <div class="form-field"><label>Nom *</label><input type="text" name="nom_libre" placeholder="Nom" required></div>
+        <div class="form-field"><label>Adresse</label><input type="text" name="adresse_libre" placeholder="Quartier / Adresse"></div>
+        <div class="form-field"><label>Téléphone</label><input type="text" name="telephone_libre" placeholder="77 ..."></div>
       </div>
-      <div style="margin-top:12px;"><button type="submit" class="btn">Ajouter à l'audience</button></div>
+      <div style="margin-top:12px;"><button type="submit" class="btn">Ajouter à la liste</button></div>
     </form>
     """
 
     list_participants = f"""
     {table_toolbar("Filtrer un participant...")}
     <div class="table-wrap"><table>
-      <thead><tr><th>Catégorie</th><th>Personne / Organisation</th><th>Coordonnées</th><th>Rôle / Remarque</th></tr></thead>
+      <thead><tr><th>N°</th><th>Prénom &amp; Nom</th><th>Adresse</th><th>Téléphone</th><th>Passage</th></tr></thead>
       <tbody>{p_rows}</tbody>
     </table></div>
     """
@@ -195,14 +216,20 @@ def render_alliances_page(
           <td>{e(al['poids_electoral_estime'] or '-')}</td>
           <td>{badge_alliance(al['statut'])}</td>
           <td>
-            <form method="POST" action="/alliances/{al['id']}/statut" style="display:flex; gap:6px;">
-              <select name="statut" style="padding:5px 8px; border-radius:8px; border:1px solid var(--border);">
-                <option value="en_discussion" {'selected' if al['statut']=='en_discussion' else ''}>En discussion</option>
-                <option value="confirmee" {'selected' if al['statut']=='confirmee' else ''}>Confirmée</option>
-                <option value="inactive" {'selected' if al['statut']=='inactive' else ''}>Inactive</option>
-              </select>
-              <button type="submit" class="btn btn-sm btn-secondary">OK</button>
-            </form>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <form method="POST" action="/alliances/{al['id']}/statut" style="display:flex; gap:4px;">
+                <select name="statut" style="padding:5px 8px; border-radius:8px; border:1px solid var(--border);">
+                  <option value="en_discussion" {'selected' if al['statut']=='en_discussion' else ''}>En discussion</option>
+                  <option value="confirmee" {'selected' if al['statut']=='confirmee' else ''}>Confirmée</option>
+                  <option value="inactive" {'selected' if al['statut']=='inactive' else ''}>Inactive</option>
+                </select>
+                <button type="submit" class="btn btn-sm btn-secondary">OK</button>
+              </form>
+              <a class="btn btn-sm btn-secondary" href="/alliances/{al['id']}/edit">Modifier</a>
+              <form method="POST" action="/alliances/{al['id']}/delete" onsubmit="return confirm('Supprimer cette alliance ?');" style="display:inline;">
+                <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+              </form>
+            </div>
           </td>
         </tr>"""
     if not rows:

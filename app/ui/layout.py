@@ -1100,3 +1100,27 @@ def render_login_page(err: str = "") -> str:
   </div>
 </body>
 </html>"""
+
+
+def render_edit_form(
+    title: str,
+    active_menu: str,
+    action_url: str,
+    cancel_url: str,
+    fields_html: str,
+    stats: dict[str, int],
+) -> str:
+    """Page universelle de modification d'une fiche."""
+    form_html = f"""
+    <form method="POST" action="{e(action_url)}">
+      <div class="form-grid">
+        {fields_html}
+      </div>
+      <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap;">
+        <button type="submit" class="btn">Enregistrer les modifications</button>
+        <a class="btn btn-secondary" href="{e(cancel_url)}">Annuler</a>
+      </div>
+    </form>
+    """
+    body = section_mere(title, "Modifiez les informations ci-dessous puis enregistrez.", form_html)
+    return render_layout(title, active_menu, stats, body)

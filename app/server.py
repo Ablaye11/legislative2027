@@ -257,6 +257,126 @@ class RouterApp:
                     users = repo.list_users(conn)
                     return _html_response(ui.render_users_page(users, stats, msg=msg, err=err))
 
+                # --- Routes de modification (GET) ---
+                if m := re.fullmatch(r"/communes/(\d+)/edit", path):
+                    c = repo.get_commune(conn, int(m.group(1)))
+                    if not c:
+                        return _html_response("<h1>Commune introuvable</h1>", 404)
+                    fields = (
+                        f'<div class="form-field"><label>Nom *</label><input type="text" name="nom" value="{ui.layout.e(c["nom"])}" required></div>'
+                        f'<div class="form-field"><label>Département</label><input type="text" name="departement" value="{ui.layout.e(c["departement"])}"></div>'
+                        f'<div class="form-field"><label>Cible principale ?</label><select name="est_cible_principale">'
+                        f'<option value="0" {"selected" if not c["est_cible_principale"] else ""}>Non</option>'
+                        f'<option value="1" {"selected" if c["est_cible_principale"] else ""}>Oui</option></select></div>'
+                    )
+                    return _html_response(ui.layout.render_edit_form(f"Modifier : {c['nom']}", "communes", f"/communes/{c['id']}/edit", "/", fields, stats))
+
+                if m := re.fullmatch(r"/sous-communes/(\d+)/edit", path):
+                    sc = repo.get_sous_commune(conn, int(m.group(1)))
+                    if not sc:
+                        return _html_response("<h1>Sous-commune introuvable</h1>", 404)
+                    fields = (
+                        f'<div class="form-field"><label>Nom *</label><input type="text" name="nom" value="{ui.layout.e(sc["nom"])}" required></div>'
+                        f'<div class="form-field"><label>Description</label><input type="text" name="description" value="{ui.layout.e(sc["description"] or "")}"></div>'
+                    )
+                    return _html_response(ui.layout.render_edit_form(f"Modifier : {sc['nom']}", "communes", f"/sous-communes/{sc['id']}/edit", f"/communes/{sc['commune_id']}#sous-communes", fields, stats))
+
+                if m := re.fullmatch(r"/quartiers/(\d+)/edit", path):
+                    q = repo.get_quartier(conn, int(m.group(1)))
+                    if not q:
+                        return _html_response("<h1>Quartier introuvable</h1>", 404)
+                    scs = repo.list_sous_communes(conn, q["commune_id"])
+                    sc_opts = '<option value="">-- Direct --</option>' + "".join(
+                        f'<option value="{s["id"]}" {"selected" if s["id"]==q["sous_commune_id"] else ""}>{ui.layout.e(s["nom"])}</option>' for s in scs
+                    )
+                    fields = (
+                        f'<div class="form-field"><label>Nom *</label><input type="text" name="nom" value="{ui.layout.e(q["nom"])}" required></div>'
+                        f'<div class="form-field"><label>Sous-commune</label><select name="sous_commune_id">{sc_opts}</select></div>'
+                        f'<div class="form-field"><label>Population estimée</label><input type="number" name="population_estimee" value="{ui.layout.e(q["population_estimee"] or "")}"></div>'
+                    )
+                    return _html_response(ui.layout.render_edit_form(f"Modifier : {q['nom']}", "communes", f"/quartiers/{q['id']}/edit", f"/communes/{q['commune_id']}#quartiers", fields, stats))
+
+                if m := re.fullmatch(r"/lieux-de-vote/(\d+)/edit", path):
+                    lv = repo.get_lieu_de_vote(conn, int(m.group(1)))
+                    if not lv:
+                        return _html_response("<h1>Lieu de vote introuvable</h1>", 404)
+                    fields = (
+                        f'<div class="form-field"><label>Nom *</label><input type="text" name="nom" value="{ui.layout.e(lv["nom"])}" required></div>'
+                        f'<div class="form-field"><label>Adresse</label><input type="text" name="adresse" value="{ui.layout.e(lv["adresse"] or "")}"></div>'
+                        f'<div class="form-field"><label>Nombre de bureaux</label><input type="number" name="nombre_bureaux" min="1" value="{lv["nombre_bureaux"]}"></div>'
+                    )
+                    return _html_response(ui.layout.render_edit_form(f"Modifier : {lv['nom']}", "communes", f"/lieux-de-vote/{lv['id']}/edit", f"/communes/{lv['commune_id']}#lieux-vote", fields, stats))
+
+                if m := re.fullmatch(r"/militants/(\d+)/edit", path):
+                    mil = repo.get_militant(conn, int(m.group(1)))
+                    if not mil:
+                        return _html_response("<h1>Militant introuvable</h1>", 404)
+                    q = repo.get_quartier(conn, mil["quartier_id"])
+                    lvs = repo.list_lieux_de_vote(conn, q["commune_id"]) if q else []
+                    lv_opts = '<option value="">-- Non précisé --</option>' + "".join(
+                        f'<option value="{lv["id"]}" {"selected" if lv["id"]==mil["lieu_vote_id"] else ""}>{ui.layout.e(lv["nom"])}</option>' for lv in lvs
+                    )
+                    fields = (
+                        f'<div class="form-field"><label>Prénom *</label><input type="text" name="prenom" value="{ui.layout.e(mil["prenom"])}" required></div>'
+                        f'<div class="form-field"><label>Nom *</label><input type="text" name="nom" value="{ui.layout.e(mil["nom"])}" required></div>'
+                        f'<div class="form-field"><label>Téléphone</label><input type="text" name="telephone" value="{ui.layout.e(mil["telephone"] or "")}"></div>'
+                        f'<div class="form-field"><label>N° CNI</label><input type="text" name="numero_cni" value="{ui.layout.e(mil["numero_cni"] or "")}"></div>'
+                        f'<div class="form-field"><label>Lieu de vote</label><select name="lieu_vote_id">{lv_opts}</select></div>'
+                        f'<div class="form-field"><label>Responsable ?</label><select name="est_responsable"><option value="0" {"selected" if not mil["est_responsable"] else ""}>Non</option><option value="1" {"selected" if mil["est_responsable"] else ""}>Oui</option></select></div>'
+                        f'<div class="form-field"><label>Coordinateur ?</label><select name="est_coordinateur"><option value="0" {"selected" if not mil["est_coordinateur"] else ""}>Non</option><option value="1" {"selected" if mil["est_coordinateur"] else ""}>Oui</option></select></div>'
+                        f'<div class="form-field"><label>Fonction</label><input type="text" name="fonction" value="{ui.layout.e(mil["fonction"] or "")}"></div>'
+                        f'<div class="form-field"><label>Statut électoral</label><select name="statut_electoral">'
+                        f'<option value="votant_disponible" {"selected" if mil["statut_electoral"]=="votant_disponible" else ""}>Votant disponible</option>'
+                        f'<option value="non_votant" {"selected" if mil["statut_electoral"]=="non_votant" else ""}>CNI Non-votant</option>'
+                        f'<option value="en_cours_inscription" {"selected" if mil["statut_electoral"]=="en_cours_inscription" else ""}>Inscription en cours</option>'
+                        f'<option value="a_transferer" {"selected" if mil["statut_electoral"]=="a_transferer" else ""}>À transférer</option>'
+                        f'<option value="transfert_en_cours" {"selected" if mil["statut_electoral"]=="transfert_en_cours" else ""}>Transfert en cours</option></select></div>'
+                    )
+                    return _html_response(ui.layout.render_edit_form(f"Modifier : {mil['prenom']} {mil['nom']}", "communes", f"/militants/{mil['id']}/edit", f"/quartiers/{mil['quartier_id']}", fields, stats))
+
+                if m := re.fullmatch(r"/audiences/(\d+)/edit", path):
+                    aud = repo.get_audience(conn, int(m.group(1)))
+                    if not aud:
+                        return _html_response("<h1>Audience introuvable</h1>", 404)
+                    fields = (
+                        f'<div class="form-field"><label>Objet *</label><input type="text" name="objet" value="{ui.layout.e(aud["objet"])}" required></div>'
+                        f'<div class="form-field"><label>Date</label><input type="text" name="date_audience" value="{ui.layout.e(aud["date_audience"])}"></div>'
+                        f'<div class="form-field"><label>Lieu</label><input type="text" name="lieu" value="{ui.layout.e(aud["lieu"])}"></div>'
+                        f'<div class="form-field"><label>Compte-rendu</label><textarea name="compte_rendu" rows="2">{ui.layout.e(aud["compte_rendu"] or "")}</textarea></div>'
+                        f'<div class="form-field"><label>Décisions</label><textarea name="decisions_actions" rows="2">{ui.layout.e(aud["decisions_actions"] or "")}</textarea></div>'
+                    )
+                    return _html_response(ui.layout.render_edit_form(f"Modifier audience", "audiences", f"/audiences/{aud['id']}/edit", "/audiences", fields, stats))
+
+                if m := re.fullmatch(r"/audiences/(\d+)/participants/(\d+)/edit", path):
+                    aud_id, pid = int(m.group(1)), int(m.group(2))
+                    p = repo.get_audience_participant(conn, pid)
+                    if not p:
+                        return _html_response("<h1>Participant introuvable</h1>", 404)
+                    fields = (
+                        f'<div class="form-field"><label>Prénom *</label><input type="text" name="prenom_libre" value="{ui.layout.e(p["prenom_libre"] or "")}" required></div>'
+                        f'<div class="form-field"><label>Nom *</label><input type="text" name="nom_libre" value="{ui.layout.e(p["nom_libre"] or "")}" required></div>'
+                        f'<div class="form-field"><label>Adresse</label><input type="text" name="adresse_libre" value="{ui.layout.e(p["adresse_libre"] or "")}"></div>'
+                        f'<div class="form-field"><label>Téléphone</label><input type="text" name="telephone_libre" value="{ui.layout.e(p["telephone_libre"] or "")}"></div>'
+                    )
+                    return _html_response(ui.layout.render_edit_form("Modifier participant", "audiences", f"/audiences/{aud_id}/participants/{pid}/edit", f"/audiences/{aud_id}", fields, stats))
+
+                if m := re.fullmatch(r"/alliances/(\d+)/edit", path):
+                    al = repo.get_alliance(conn, int(m.group(1)))
+                    if not al:
+                        return _html_response("<h1>Alliance introuvable</h1>", 404)
+                    fields = (
+                        f'<div class="form-field"><label>Organisation *</label><input type="text" name="nom_organisation" value="{ui.layout.e(al["nom_organisation"])}" required></div>'
+                        f'<div class="form-field"><label>Leader *</label><input type="text" name="leader_nom" value="{ui.layout.e(al["leader_nom"])}" required></div>'
+                        f'<div class="form-field"><label>Téléphone</label><input type="text" name="telephone" value="{ui.layout.e(al["telephone"] or "")}"></div>'
+                        f'<div class="form-field"><label>Poids estimé</label><input type="number" name="poids_electoral_estime" value="{ui.layout.e(al["poids_electoral_estime"] or "")}"></div>'
+                        f'<div class="form-field"><label>Statut</label><select name="statut">'
+                        f'<option value="en_discussion" {"selected" if al["statut"]=="en_discussion" else ""}>En discussion</option>'
+                        f'<option value="confirmee" {"selected" if al["statut"]=="confirmee" else ""}>Confirmée</option>'
+                        f'<option value="inactive" {"selected" if al["statut"]=="inactive" else ""}>Inactive</option></select></div>'
+                        f'<div class="form-field"><label>Notes</label><input type="text" name="notes" value="{ui.layout.e(al["notes"] or "")}"></div>'
+                    )
+                    return _html_response(ui.layout.render_edit_form(f"Modifier : {al['nom_organisation']}", "alliances", f"/alliances/{al['id']}/edit", "/alliances", fields, stats))
+
                 # --- Documents & Imports/Exports ---
                 if path == "/documents":
                     cat = qs.get("cat", ["tous"])[0]
@@ -463,11 +583,18 @@ class RouterApp:
                             type_participant=fget("type_participant", "autre"),
                             militant_id=_to_int(fget("militant_id")),
                             alliance_id=_to_int(fget("alliance_id")),
+                            prenom_libre=fget("prenom_libre"),
                             nom_libre=fget("nom_libre"),
+                            adresse_libre=fget("adresse_libre"),
                             telephone_libre=fget("telephone_libre"),
                             role_ou_remarque=fget("role_ou_remarque"),
                         )
-                        return _redirect(f"/audiences/{aud_id}", msg="Participant ajouté à l'audience.")
+                        return _redirect(f"/audiences/{aud_id}", msg="Participant ajouté à la liste.")
+
+                    if m := re.fullmatch(r"/audiences/(\d+)/participants/(\d+)/toggle-passe", path):
+                        aud_id, pid = int(m.group(1)), int(m.group(2))
+                        repo.toggle_audience_participant_passe(conn, pid)
+                        return _redirect(f"/audiences/{aud_id}", msg="Statut de passage mis à jour.")
 
                     if path == "/alliances/create":
                         repo.create_alliance(
@@ -643,6 +770,80 @@ class RouterApp:
                     if m := re.fullmatch(r"/utilisateurs/(\d+)/delete", path):
                         repo.delete_user(conn, int(m.group(1)))
                         return _redirect("/utilisateurs", msg="Compte supprimé.")
+
+                    # --- Routes de modification & suppression (POST) ---
+                    if m := re.fullmatch(r"/communes/(\d+)/edit", path):
+                        repo.update_commune(conn, int(m.group(1)), fget("nom"), fget("departement", "Keur Massar"), fget("est_cible_principale") == "1")
+                        return _redirect("/", msg="Commune modifiée.")
+
+                    if m := re.fullmatch(r"/communes/(\d+)/delete", path):
+                        repo.delete_commune(conn, int(m.group(1)))
+                        return _redirect("/", msg="Commune supprimée.")
+
+                    if m := re.fullmatch(r"/sous-communes/(\d+)/edit", path):
+                        sc_id = int(m.group(1))
+                        sc = repo.get_sous_commune(conn, sc_id)
+                        repo.update_sous_commune(conn, sc_id, fget("nom"), fget("description"))
+                        return _redirect(f"/communes/{sc['commune_id']}#sous-communes" if sc else "/", msg="Sous-commune modifiée.")
+
+                    if m := re.fullmatch(r"/sous-communes/(\d+)/delete", path):
+                        cid = _to_int(fget("commune_id"))
+                        repo.delete_sous_commune(conn, int(m.group(1)))
+                        return _redirect(f"/communes/{cid}#sous-communes" if cid else "/", msg="Sous-commune supprimée.")
+
+                    if m := re.fullmatch(r"/quartiers/(\d+)/edit", path):
+                        qid = int(m.group(1))
+                        q = repo.get_quartier(conn, qid)
+                        repo.update_quartier(conn, qid, fget("nom"), _to_int(fget("sous_commune_id")), _to_int(fget("population_estimee")))
+                        return _redirect(f"/communes/{q['commune_id']}#quartiers" if q else "/", msg="Quartier modifié.")
+
+                    if m := re.fullmatch(r"/quartiers/(\d+)/delete", path):
+                        cid = _to_int(fget("commune_id"))
+                        repo.delete_quartier(conn, int(m.group(1)))
+                        return _redirect(f"/communes/{cid}#quartiers" if cid else "/", msg="Quartier supprimé.")
+
+                    if m := re.fullmatch(r"/lieux-de-vote/(\d+)/edit", path):
+                        lvid = int(m.group(1))
+                        lv = repo.get_lieu_de_vote(conn, lvid)
+                        repo.update_lieu_de_vote(conn, lvid, fget("nom"), fget("adresse"), _to_int(fget("nombre_bureaux")) or 1)
+                        return _redirect(f"/communes/{lv['commune_id']}#lieux-vote" if lv else "/", msg="Lieu de vote modifié.")
+
+                    if m := re.fullmatch(r"/lieux-de-vote/(\d+)/delete", path):
+                        cid = _to_int(fget("commune_id"))
+                        repo.delete_lieu_de_vote(conn, int(m.group(1)))
+                        return _redirect(f"/communes/{cid}#lieux-vote" if cid else "/", msg="Lieu de vote supprimé.")
+
+                    if m := re.fullmatch(r"/militants/(\d+)/edit", path):
+                        mid = int(m.group(1))
+                        mil = repo.get_militant(conn, mid)
+                        repo.update_militant(
+                            conn, mid, fget("prenom"), fget("nom"), fget("telephone"), fget("numero_cni"),
+                            _to_int(fget("lieu_vote_id")), fget("est_responsable") == "1", fget("est_coordinateur") == "1",
+                            fget("fonction"), fget("statut_electoral", "votant_disponible"),
+                        )
+                        return _redirect(f"/quartiers/{mil['quartier_id']}" if mil else "/", msg="Fiche modifiée avec succès.")
+
+                    if m := re.fullmatch(r"/audiences/(\d+)/edit", path):
+                        aud_id = int(m.group(1))
+                        repo.update_audience(conn, aud_id, fget("objet"), fget("date_audience"), fget("lieu", "Bureau You Immo"), fget("compte_rendu"), fget("decisions_actions"))
+                        return _redirect("/audiences", msg="Audience modifiée.")
+
+                    if m := re.fullmatch(r"/audiences/(\d+)/participants/(\d+)/edit", path):
+                        aud_id, pid = int(m.group(1)), int(m.group(2))
+                        repo.update_audience_participant(conn, pid, fget("prenom_libre"), fget("nom_libre"), fget("adresse_libre"), fget("telephone_libre"))
+                        return _redirect(f"/audiences/{aud_id}", msg="Participant modifié.")
+
+                    if m := re.fullmatch(r"/audiences/(\d+)/participants/(\d+)/delete", path):
+                        aud_id, pid = int(m.group(1)), int(m.group(2))
+                        repo.delete_audience_participant(conn, pid)
+                        return _redirect(f"/audiences/{aud_id}", msg="Participant supprimé.")
+
+                    if m := re.fullmatch(r"/alliances/(\d+)/edit", path):
+                        repo.update_alliance(
+                            conn, int(m.group(1)), fget("nom_organisation"), fget("leader_nom"), fget("telephone"),
+                            _to_int(fget("poids_electoral_estime")), fget("statut", "en_discussion"), fget("notes"),
+                        )
+                        return _redirect("/alliances", msg="Alliance modifiée.")
 
                     return _html_response("<h1>Route POST introuvable</h1>", 404)
                 except Exception as exc:

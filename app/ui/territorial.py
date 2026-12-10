@@ -58,20 +58,28 @@ def render_communes_home(
         target_cls = " target" if c["est_cible_principale"] else ""
         badge = '<span class="badge badge-green"><span class="badge-dot"></span>Objectif Mairie 2027</span>' if c["est_cible_principale"] else ""
         cards_html += f"""
-        <a class="commune-card{target_cls}" href="/communes/{c['id']}">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-            <div class="commune-title">{e(c['nom'])}</div>
-            {badge}
+        <div class="commune-card{target_cls}">
+          <a href="/communes/{c['id']}" style="text-decoration:none; color:inherit; display:block;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+              <div class="commune-title">{e(c['nom'])}</div>
+              {badge}
+            </div>
+            <div class="muted">Département : {e(c['departement'])}</div>
+            <div class="commune-meta">
+              <span><strong>{c['nb_sous_communes']}</strong> sous-commune(s)</span>
+              <span><strong>{c['nb_quartiers']}</strong> quartier(s)</span>
+              <span><strong>{c['nb_lieux_vote']}</strong> lieu(x) de vote</span>
+              <span><strong>{c['nb_responsables']}</strong> responsable(s)</span>
+              <span><strong>{c['nb_militants']}</strong> militant(s)</span>
+            </div>
+          </a>
+          <div style="display:flex; gap:6px; margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+            <a class="btn btn-sm btn-secondary" href="/communes/{c['id']}/edit">Modifier</a>
+            <form method="POST" action="/communes/{c['id']}/delete" onsubmit="return confirm('Supprimer cette commune et tout son contenu ?');" style="display:inline;">
+              <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+            </form>
           </div>
-          <div class="muted">Département : {e(c['departement'])}</div>
-          <div class="commune-meta">
-            <span><strong>{c['nb_sous_communes']}</strong> sous-commune(s)</span>
-            <span><strong>{c['nb_quartiers']}</strong> quartier(s)</span>
-            <span><strong>{c['nb_lieux_vote']}</strong> lieu(x) de vote</span>
-            <span><strong>{c['nb_responsables']}</strong> responsable(s)</span>
-            <span><strong>{c['nb_militants']}</strong> militant(s)</span>
-          </div>
-        </a>"""
+        </div>"""
 
     add_commune_form = """
     <form method="POST" action="/communes/create">
@@ -136,7 +144,16 @@ def render_commune_detail(
           <td><a href="/communes/{commune['id']}?sous_commune_id={sc['id']}#quartiers"><strong>{e(sc['nom'])}</strong></a></td>
           <td>{e(sc['description'] or '-')}</td>
           <td><span class="badge badge-blue">{sc['nb_quartiers']} quartier(s)</span></td>
-          <td><a class="btn btn-sm btn-secondary" href="/communes/{commune['id']}?sous_commune_id={sc['id']}#quartiers">Filtrer ses quartiers</a></td>
+          <td>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <a class="btn btn-sm btn-secondary" href="/communes/{commune['id']}?sous_commune_id={sc['id']}#quartiers">Quartiers</a>
+              <a class="btn btn-sm btn-secondary" href="/sous-communes/{sc['id']}/edit">Modifier</a>
+              <form method="POST" action="/sous-communes/{sc['id']}/delete" onsubmit="return confirm('Supprimer cette sous-commune ?');" style="display:inline;">
+                <input type="hidden" name="commune_id" value="{commune['id']}">
+                <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+              </form>
+            </div>
+          </td>
         </tr>"""
     if not sc_rows:
         sc_rows = '<tr><td colspan="4" class="muted">Aucune sous-commune enregistrée pour le moment.</td></tr>'
@@ -182,7 +199,16 @@ def render_commune_detail(
           <td><span class="badge badge-blue">{q['nb_responsables']} responsable(s)</span></td>
           <td><span class="badge badge-green">{q['nb_votants']} votant(s)</span> / {q['nb_militants']} total</td>
           <td>{q['nb_lieux_vote']} lieu(x)</td>
-          <td><a class="btn btn-sm" href="/quartiers/{q['id']}">Ouvrir</a></td>
+          <td>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <a class="btn btn-sm" href="/quartiers/{q['id']}">Ouvrir</a>
+              <a class="btn btn-sm btn-secondary" href="/quartiers/{q['id']}/edit">Modifier</a>
+              <form method="POST" action="/quartiers/{q['id']}/delete" onsubmit="return confirm('Supprimer ce quartier ?');" style="display:inline;">
+                <input type="hidden" name="commune_id" value="{commune['id']}">
+                <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+              </form>
+            </div>
+          </td>
         </tr>"""
     if not q_rows:
         q_rows = '<tr><td colspan="6" class="muted">Aucun quartier trouvé.</td></tr>'
@@ -227,7 +253,16 @@ def render_commune_detail(
           <td>{lv['nombre_bureaux']}</td>
           <td><span class="badge badge-purple">{lv['nb_quartiers']} quartier(s)</span></td>
           <td>{lv['nb_militants']} militant(s)</td>
-          <td><a class="btn btn-sm" href="/lieux-de-vote/{lv['id']}">Voir les quartiers</a></td>
+          <td>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <a class="btn btn-sm" href="/lieux-de-vote/{lv['id']}">Quartiers</a>
+              <a class="btn btn-sm btn-secondary" href="/lieux-de-vote/{lv['id']}/edit">Modifier</a>
+              <form method="POST" action="/lieux-de-vote/{lv['id']}/delete" onsubmit="return confirm('Supprimer ce lieu de vote ?');" style="display:inline;">
+                <input type="hidden" name="commune_id" value="{commune['id']}">
+                <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+              </form>
+            </div>
+          </td>
         </tr>"""
     if not lv_rows:
         lv_rows = '<tr><td colspan="6" class="muted">Aucun lieu de vote enregistré.</td></tr>'
@@ -322,9 +357,18 @@ def render_quartier_detail(
           <td>{e(r['telephone'] or '-')}</td>
           <td>{e(r['lieu_vote_nom'] or '-')}</td>
           <td>{badge_electoral(r['statut_electoral'])}</td>
+          <td>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <a class="btn btn-sm btn-secondary" href="/militants/{r['id']}/edit">Modifier</a>
+              <form method="POST" action="/militants/{r['id']}/delete" onsubmit="return confirm('Supprimer ce responsable ?');" style="display:inline;">
+                <input type="hidden" name="quartier_id" value="{quartier['id']}">
+                <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+              </form>
+            </div>
+          </td>
         </tr>"""
     if not resp_rows:
-        resp_rows = '<tr><td colspan="5" class="muted">Aucun responsable enregistré pour ce quartier.</td></tr>'
+        resp_rows = '<tr><td colspan="6" class="muted">Aucun responsable enregistré pour ce quartier.</td></tr>'
 
     mil_rows = ""
     for m in militants:
@@ -346,6 +390,7 @@ def render_quartier_detail(
           <td>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               {promote_btn}
+              <a class="btn btn-sm btn-secondary" href="/militants/{m['id']}/edit">Modifier</a>
               <form method="POST" action="/militants/{m['id']}/delete" onsubmit="return confirm('Supprimer ce militant ?');" style="display:inline;">
                 <input type="hidden" name="quartier_id" value="{quartier['id']}">
                 <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
@@ -377,7 +422,7 @@ def render_quartier_detail(
     {table_toolbar("Filtrer un responsable...")}
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Nom</th><th>Fonction</th><th>Téléphone</th><th>Lieu de vote</th><th>Statut</th></tr></thead>
+        <thead><tr><th>Nom</th><th>Fonction</th><th>Téléphone</th><th>Lieu de vote</th><th>Statut</th><th>Actions</th></tr></thead>
         <tbody>{resp_rows}</tbody>
       </table>
     </div>

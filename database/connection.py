@@ -43,6 +43,14 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
     schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
     with db_session(db_path) as conn:
         conn.executescript(schema_sql)
+        # Migration douce pour les bases existantes
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(audience_participants)").fetchall()}
+        if "prenom_libre" not in cols:
+            conn.execute("ALTER TABLE audience_participants ADD COLUMN prenom_libre TEXT")
+        if "adresse_libre" not in cols:
+            conn.execute("ALTER TABLE audience_participants ADD COLUMN adresse_libre TEXT")
+        if "est_passe" not in cols:
+            conn.execute("ALTER TABLE audience_participants ADD COLUMN est_passe INTEGER NOT NULL DEFAULT 0")
         if seed:
             count = conn.execute("SELECT COUNT(*) FROM communes").fetchone()[0]
             if count == 0:

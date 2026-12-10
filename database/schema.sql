@@ -206,9 +206,12 @@ CREATE TABLE IF NOT EXISTS audience_participants (
     ),
     militant_id INTEGER REFERENCES militants(id) ON DELETE SET NULL,
     alliance_id INTEGER REFERENCES alliances(id) ON DELETE SET NULL,
+    prenom_libre TEXT,
     nom_libre TEXT,
+    adresse_libre TEXT,
     telephone_libre TEXT,
-    role_ou_remarque TEXT
+    role_ou_remarque TEXT,
+    est_passe INTEGER NOT NULL DEFAULT 0 CHECK (est_passe IN (0, 1))
 );
 
 -- ============================================================================
@@ -280,4 +283,4 @@ JOIN communes c ON c.id = q.commune_id
 LEFT JOIN sous_communes sc ON sc.id = q.sous_commune_id
 LEFT JOIN lieux_de_vote lv ON lv.id = m.lieu_vote_id
 WHERE m.statut_electoral = 'votant_disponible';
-
+ 

@@ -751,32 +751,43 @@ def add_audience_participant(
     type_participant: str,
     militant_id: int | None = None,
     alliance_id: int | None = None,
+    prenom_libre: str = "",
     nom_libre: str = "",
+    adresse_libre: str = "",
     telephone_libre: str = "",
     role_ou_remarque: str = "",
 ) -> int:
     if type_participant not in ("coordinateur", "responsable", "militant", "alliance", "autre"):
         raise ValueError("Type de participant invalide.")
-    if not militant_id and not alliance_id and not nom_libre.strip():
-        raise ValueError("Sélectionnez un membre/alliance ou saisissez un nom.")
+    if not militant_id and not alliance_id and not nom_libre.strip() and not prenom_libre.strip():
+        raise ValueError("Sélectionnez un membre/alliance ou saisissez un prénom et nom.")
     cur = conn.execute(
         """
         INSERT INTO audience_participants (
             audience_id, type_participant, militant_id, alliance_id,
-            nom_libre, telephone_libre, role_ou_remarque
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            prenom_libre, nom_libre, adresse_libre, telephone_libre, role_ou_remarque, est_passe
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
         """,
         (
             audience_id,
             type_participant,
             militant_id,
             alliance_id,
+            prenom_libre.strip() or None,
             nom_libre.strip() or None,
+            adresse_libre.strip() or None,
             telephone_libre.strip() or None,
             role_ou_remarque.strip() or None,
         ),
     )
     return cur.lastrowid
+
+
+def toggle_audience_participant_passe(conn: sqlite3.Connection, participant_id: int) -> None:
+    conn.execute(
+        "UPDATE audience_participants SET est_passe = 1 - est_passe WHERE id = ?",
+        (participant_id,),
+    )
 
 
 # ============================================================================
@@ -910,6 +921,221 @@ def delete_document(conn: sqlite3.Connection, doc_id: int) -> sqlite3.Row | None
 
 def delete_militant(conn: sqlite3.Connection, militant_id: int) -> None:
     conn.execute("DELETE FROM militants WHERE id = ?", (militant_id,))
+
+
+def update_commune(
+    conn: sqlite3.Connection,
+    commune_id: int,
+    nom: str,
+    departement: str = "Keur Massar",
+    est_cible_principale: bool = False,
+) -> None:
+    nom = nom.strip()
+    if not nom:
+        raise ValueError("Le nom de la commune est obligatoire.")
+    if est_cible_principale:
+        conn.execute("UPDATE communes SET est_cible_principale = 0")
+    conn.execute(
+        "UPDATE communes SET nom = ?, departement = ?, est_cible_principale = ? WHERE id = ?",
+        (nom, departement.strip() or "Keur Massar", 1 if est_cible_principale else 0, commune_id),
+    )
+
+
+def delete_commune(conn: sqlite3.Connection, commune_id: int) -> None:
+    conn.execute("DELETE FROM communes WHERE id = ?", (commune_id,))
+
+
+def get_sous_commune(conn: sqlite3.Connection, sc_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM sous_communes WHERE id = ?", (sc_id,)).fetchone()
+
+
+def update_sous_commune(conn: sqlite3.Connection, sc_id: int, nom: str, description: str = "") -> None:
+    nom = nom.strip()
+    if not nom:
+        raise ValueError("Le nom de la sous-commune est obligatoire.")
+    conn.execute(
+        "UPDATE sous_communes SET nom = ?, description = ? WHERE id = ?",
+        (nom, description.strip() or None, sc_id),
+    )
+
+
+def delete_sous_commune(conn: sqlite3.Connection, sc_id: int) -> None:
+    conn.execute("DELETE FROM sous_communes WHERE id = ?", (sc_id,))
+
+
+def update_quartier(
+    conn: sqlite3.Connection,
+    quartier_id: int,
+    nom: str,
+    sous_commune_id: int | None = None,
+    population_estimee: int | None = None,
+) -> None:
+    nom = nom.strip()
+    if not nom:
+        raise ValueError("Le nom du quartier est obligatoire.")
+    conn.execute(
+        "UPDATE quartiers SET nom = ?, sous_commune_id = ?, population_estimee = ? WHERE id = ?",
+        (nom, sous_commune_id, population_estimee, quartier_id),
+    )
+
+
+def delete_quartier(conn: sqlite3.Connection, quartier_id: int) -> None:
+    conn.execute("DELETE FROM militants WHERE quartier_id = ?", (quartier_id,))
+    conn.execute("DELETE FROM quartiers WHERE id = ?", (quartier_id,))
+
+
+def update_lieu_de_vote(
+    conn: sqlite3.Connection,
+    lieu_vote_id: int,
+    nom: str,
+    adresse: str = "",
+    nombre_bureaux: int = 1,
+) -> None:
+    nom = nom.strip()
+    if not nom:
+        raise ValueError("Le nom du lieu de vote est obligatoire.")
+    conn.execute(
+        "UPDATE lieux_de_vote SET nom = ?, adresse = ?, nombre_bureaux = ? WHERE id = ?",
+        (nom, adresse.strip() or None, max(1, int(nombre_bureaux)), lieu_vote_id),
+    )
+
+
+def delete_lieu_de_vote(conn: sqlite3.Connection, lieu_vote_id: int) -> None:
+    conn.execute("DELETE FROM lieux_de_vote WHERE id = ?", (lieu_vote_id,))
+
+
+def get_militant(conn: sqlite3.Connection, militant_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM militants WHERE id = ?", (militant_id,)).fetchone()
+
+
+def update_militant(
+    conn: sqlite3.Connection,
+    militant_id: int,
+    prenom: str,
+    nom: str,
+    telephone: str = "",
+    numero_cni: str = "",
+    lieu_vote_id: int | None = None,
+    est_responsable: bool = False,
+    est_coordinateur: bool = False,
+    fonction: str = "",
+    statut_electoral: str = "votant_disponible",
+) -> None:
+    prenom = prenom.strip()
+    nom = nom.strip()
+    if not prenom or not nom:
+        raise ValueError("Le prénom et le nom sont obligatoires.")
+    conn.execute(
+        """
+        UPDATE militants
+        SET prenom = ?, nom = ?, telephone = ?, numero_cni = ?,
+            lieu_vote_id = ?, est_responsable = ?, est_coordinateur = ?,
+            fonction = ?, statut_electoral = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+        """,
+        (
+            prenom,
+            nom,
+            telephone.strip() or None,
+            numero_cni.strip() or None,
+            lieu_vote_id,
+            1 if est_responsable else 0,
+            1 if est_coordinateur else 0,
+            fonction.strip() or None,
+            statut_electoral,
+            militant_id,
+        ),
+    )
+
+
+def get_alliance(conn: sqlite3.Connection, alliance_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM alliances WHERE id = ?", (alliance_id,)).fetchone()
+
+
+def update_alliance(
+    conn: sqlite3.Connection,
+    alliance_id: int,
+    nom_organisation: str,
+    leader_nom: str,
+    telephone: str = "",
+    poids_electoral_estime: int | None = None,
+    statut: str = "en_discussion",
+    notes: str = "",
+) -> None:
+    nom_organisation = nom_organisation.strip()
+    leader_nom = leader_nom.strip()
+    if not nom_organisation or not leader_nom:
+        raise ValueError("Le nom de l'organisation et celui du leader sont obligatoires.")
+    conn.execute(
+        """
+        UPDATE alliances
+        SET nom_organisation = ?, leader_nom = ?, telephone = ?,
+            poids_electoral_estime = ?, statut = ?, notes = ?
+        WHERE id = ?
+        """,
+        (
+            nom_organisation,
+            leader_nom,
+            telephone.strip() or None,
+            poids_electoral_estime,
+            statut,
+            notes.strip() or None,
+            alliance_id,
+        ),
+    )
+
+
+def update_audience(
+    conn: sqlite3.Connection,
+    audience_id: int,
+    objet: str,
+    date_audience: str = "",
+    lieu: str = "Bureau You Immo",
+    compte_rendu: str = "",
+    decisions_actions: str = "",
+) -> None:
+    objet = objet.strip()
+    if not objet:
+        raise ValueError("L'objet de l'audience est obligatoire.")
+    date_val = date_audience.strip().replace("T", " ") or None
+    if date_val:
+        conn.execute(
+            "UPDATE audiences SET date_audience = ?, objet = ?, lieu = ?, compte_rendu = ?, decisions_actions = ? WHERE id = ?",
+            (date_val, objet, lieu.strip() or "Bureau You Immo", compte_rendu.strip() or None, decisions_actions.strip() or None, audience_id),
+        )
+    else:
+        conn.execute(
+            "UPDATE audiences SET objet = ?, lieu = ?, compte_rendu = ?, decisions_actions = ? WHERE id = ?",
+            (objet, lieu.strip() or "Bureau You Immo", compte_rendu.strip() or None, decisions_actions.strip() or None, audience_id),
+        )
+
+
+def get_audience_participant(conn: sqlite3.Connection, participant_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM audience_participants WHERE id = ?", (participant_id,)).fetchone()
+
+
+def update_audience_participant(
+    conn: sqlite3.Connection,
+    participant_id: int,
+    prenom_libre: str,
+    nom_libre: str,
+    adresse_libre: str = "",
+    telephone_libre: str = "",
+) -> None:
+    if not prenom_libre.strip() or not nom_libre.strip():
+        raise ValueError("Le prénom et le nom sont obligatoires.")
+    conn.execute(
+        """
+        UPDATE audience_participants
+        SET prenom_libre = ?, nom_libre = ?, adresse_libre = ?, telephone_libre = ?
+        WHERE id = ?
+        """,
+        (prenom_libre.strip(), nom_libre.strip(), adresse_libre.strip() or None, telephone_libre.strip() or None, participant_id),
+    )
+
+
+def delete_audience_participant(conn: sqlite3.Connection, participant_id: int) -> None:
+    conn.execute("DELETE FROM audience_participants WHERE id = ?", (participant_id,))
 
 
 def delete_alliance(conn: sqlite3.Connection, alliance_id: int) -> None:
