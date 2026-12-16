@@ -469,6 +469,31 @@ class TestYouImmoCampaign(unittest.TestCase):
         st, _, body = self.router.handle("GET", "/alliances")
         self.assertIn("Vision KMN 2027", body.decode("utf-8"))
 
+    def test_assemblee_generale_arc(self) -> None:
+        st, hdrs, _ = self.router.handle(
+            "POST",
+            "/ag/create",
+            form={"titre": ["AG ARC Keur Massar"], "lieu": ["Keur Massar"], "ordre_du_jour": ["Investiture"]},
+        )
+        self.assertEqual(st, 303)
+        ag_id = int(dict(hdrs)["Location"].split("?")[0].split("/")[-1])
+
+        st, _, _ = self.router.handle(
+            "POST",
+            f"/ag/{ag_id}/participants/add",
+            form={"prenom": ["Ibrahima"], "nom": ["Ndiaye"], "poste": ["Secrétaire Général(e)"], "commune_quartier": ["Nyandioran"], "telephone": ["771112233"]},
+        )
+        self.assertEqual(st, 303)
+
+        st, _, body = self.router.handle("GET", f"/ag/{ag_id}")
+        self.assertEqual(st, 200)
+        self.assertIn("Secrétaire Général(e)", body.decode("utf-8"))
+        self.assertIn("Ibrahima Ndiaye", body.decode("utf-8"))
+
+        st, _, csv_bytes = self.router.handle("GET", f"/export/ag/{ag_id}.csv")
+        self.assertEqual(st, 200)
+        self.assertIn("Secrétaire Général(e)", csv_bytes.decode("utf-8-sig"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

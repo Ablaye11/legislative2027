@@ -186,6 +186,32 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- ============================================================================
+-- BLOC 3D — ASSEMBLÉE GÉNÉRALE (ARC) & ÉMARGEMENT PAR POSTE
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS assemblees_generales (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    titre TEXT NOT NULL,
+    date_ag TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+    lieu TEXT NOT NULL DEFAULT 'Keur Massar',
+    ordre_du_jour TEXT,
+    compte_rendu TEXT,
+    resolutions TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ag_participants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ag_id INTEGER NOT NULL REFERENCES assemblees_generales(id) ON DELETE CASCADE,
+    prenom TEXT NOT NULL,
+    nom TEXT NOT NULL,
+    poste TEXT NOT NULL DEFAULT 'Militant(e)',
+    commune_quartier TEXT,
+    telephone TEXT,
+    est_present INTEGER NOT NULL DEFAULT 0 CHECK (est_present IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- Section Mère : Audience au bureau
 CREATE TABLE IF NOT EXISTS audiences (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -243,6 +269,32 @@ CREATE TABLE IF NOT EXISTS utilisateurs (
     role TEXT NOT NULL DEFAULT 'agent' CHECK (role IN ('admin', 'coordinateur', 'agent')),
     password_hash TEXT NOT NULL,
     actif INTEGER NOT NULL DEFAULT 1 CHECK (actif IN (0, 1)),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============================================================================
+-- BLOC 3D — ASSEMBLÉE GÉNÉRALE (ARC) & ÉMARGEMENT PAR POSTE
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS assemblees_generales (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    titre TEXT NOT NULL,
+    date_ag TEXT NOT NULL DEFAULT (DATETIME('now', 'localtime')),
+    lieu TEXT NOT NULL DEFAULT 'Keur Massar',
+    ordre_du_jour TEXT,
+    compte_rendu TEXT,
+    resolutions TEXT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS ag_participants (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ag_id INTEGER NOT NULL REFERENCES assemblees_generales(id) ON DELETE CASCADE,
+    prenom TEXT NOT NULL,
+    nom TEXT NOT NULL,
+    poste TEXT NOT NULL DEFAULT 'Militant(e)',
+    commune_quartier TEXT,
+    telephone TEXT,
+    est_present INTEGER NOT NULL DEFAULT 0 CHECK (est_present IN (0, 1)),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

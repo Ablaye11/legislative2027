@@ -257,6 +257,28 @@ class RouterApp:
                     users = repo.list_users(conn)
                     return _html_response(ui.render_users_page(users, stats, msg=msg, err=err))
 
+                if path == "/ag":
+                    ags = repo.list_ags(conn)
+                    return _html_response(ui.render_ags_page(ags, stats, msg=msg, err=err))
+
+                if m := re.fullmatch(r"/ag/(\d+)", path):
+                    ag_id = int(m.group(1))
+                    ag = repo.get_ag(conn, ag_id)
+                    if not ag:
+                        return _html_response("<h1>Assemblée Générale introuvable</h1>", 404)
+                    participants = repo.list_ag_participants(conn, ag_id)
+                    return _html_response(ui.render_ag_detail(ag, participants, stats, msg=msg, err=err))
+
+                if m := re.fullmatch(r"/export/ag/(\d+)\.csv", path):
+                    ag_id = int(m.group(1))
+                    rows = repo.list_ag_participants(conn, ag_id)
+                    headers = ["numero", "prenom", "nom", "poste", "commune_quartier", "telephone", "present"]
+                    data = [
+                        [idx, r["prenom"], r["nom"], r["poste"], r["commune_quartier"], r["telephone"], "Oui" if r["est_present"] else "Non"]
+                        for idx, r in enumerate(rows, start=1)
+                    ]
+                    return _file_response(io_utils.rows_to_csv_bytes(headers, data), f"assemblee_generale_{ag_id}.csv", "text/csv; charset=utf-8")
+
                 # --- Routes de modification (GET) ---
                 if m := re.fullmatch(r"/communes/(\d+)/edit", path):
                     c = repo.get_commune(conn, int(m.group(1)))
@@ -844,6 +866,33 @@ class RouterApp:
                             _to_int(fget("poids_electoral_estime")), fget("statut", "en_discussion"), fget("notes"),
                         )
                         return _redirect("/alliances", msg="Alliance modifiée.")
+
+                    # --- Assemblée Générale (ARC) ---
+                    if path == "/ag/create":
+                        ag_id = repo.create_ag(conn, fget("titre"), fget("date_ag"), fget("lieu", "Keur Massar"), fget("ordre_du_jour"))
+                        return _redirect(f"/ag/{ag_id}", msg="Assemblée Générale créée.")
+
+                    if m := re.fullmatch(r"/ag/(\d+)/delete", path):
+                        repo.delete_ag(conn, int(m.group(1)))
+                        return _redirect("/ag", msg="Assemblée Générale supprimée.")
+
+                    if m := re.fullmatch(r"/ag/(\d+)/participants/add", path):
+                        ag_id = int(m.group(1))
+                        repo.add_ag_participant(
+                            conn, ag_id, fget("prenom"), fget("nom"), fget("poste", "Militant(e)"),
+                            fget("commune_quartier"), fget("telephone"),
+                        )
+                        return _redirect(f"/ag/{ag_id}", msg="Participant ajouté avec son poste.")
+
+                    if m := re.fullmatch(r"/ag/(\d+)/participants/(\d+)/toggle", path):
+                        ag_id, pid = int(m.group(1)), int(m.group(2))
+                        repo.toggle_ag_participant_present(conn, pid)
+                        return _redirect(f"/ag/{ag_id}", msg="Présence mise à jour.")
+
+                    if m := re.fullmatch(r"/ag/(\d+)/participants/(\d+)/delete", path):
+                        ag_id, pid = int(m.group(1)), int(m.group(2))
+                        repo.delete_ag_participant(conn, pid)
+                        return _redirect(f"/ag/{ag_id}", msg="Participant retiré.")
 
                     return _html_response("<h1>Route POST introuvable</h1>", 404)
                 except Exception as exc:

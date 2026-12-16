@@ -402,3 +402,161 @@ def render_users_page(
         + section_fille("1", f"Comptes enregistrés ({len(users)})", "Gérez les accès et les rôles de l'équipe", list_html),
     )
     return render_layout("Comptes Utilisateurs", "utilisateurs", stats, body, msg=msg, err=err)
+
+
+POSTES_PARTI_ARC = [
+    "Président(e) / Coordonnateur(trice) Communal(e)",
+    "Vice-Président(e) / Adjoint(e)",
+    "Secrétaire Général(e)",
+    "Secrétaire Général(e) Adjoint(e)",
+    "Trésorier(ère) Général(e)",
+    "Responsable des Femmes",
+    "Responsable des Jeunes",
+    "Responsable des Cadres",
+    "Responsable de la Mobilisation",
+    "Responsable de la Communication",
+    "Délégué(e) de Quartier",
+    "Militant(e)",
+    "Invité(e) / Sympathisant(e)",
+]
+
+
+def render_ags_page(
+    ags: list[sqlite3.Row],
+    stats: dict[str, int],
+    msg: str = "",
+    err: str = "",
+) -> str:
+    rows = ""
+    for ag in ags:
+        rows += f"""
+        <tr>
+          <td>{e(ag['date_ag'])}</td>
+          <td><a href="/ag/{ag['id']}"><strong>{e(ag['titre'])}</strong></a></td>
+          <td>{e(ag['lieu'])}</td>
+          <td><span class="badge badge-green"><span class="badge-dot"></span>{ag['nb_presents']} présent(s)</span> / {ag['nb_inscrits']} inscrit(s)</td>
+          <td>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <a class="btn btn-sm" href="/ag/{ag['id']}">Émargement &amp; Postes</a>
+              <form method="POST" action="/ag/{ag['id']}/delete" onsubmit="return confirm('Supprimer cette Assemblée Générale ?');" style="display:inline;">
+                <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+              </form>
+            </div>
+          </td>
+        </tr>"""
+    if not rows:
+        rows = '<tr><td colspan="5" class="muted">Aucune Assemblée Générale enregistrée.</td></tr>'
+
+    add_form = """
+    <form method="POST" action="/ag/create">
+      <div class="form-grid">
+        <div class="form-field"><label>Titre de l'Assemblée Générale *</label><input type="text" name="titre" placeholder="Ex: Assemblée Générale ARC Keur Massar" required></div>
+        <div class="form-field"><label>Date et heure</label><input type="datetime-local" name="date_ag"></div>
+        <div class="form-field"><label>Lieu</label><input type="text" name="lieu" value="Keur Massar"></div>
+        <div class="form-field"><label>Ordre du jour</label><input type="text" name="ordre_du_jour" placeholder="Ex: Investiture, installation des bureaux..."></div>
+      </div>
+      <div style="margin-top:12px;"><button type="submit" class="btn">Créer l'Assemblée Générale</button></div>
+    </form>
+    """
+
+    list_html = f"""
+    {table_toolbar("Filtrer une Assemblée Générale...")}
+    <div class="table-wrap"><table>
+      <thead><tr><th>Date</th><th>Titre</th><th>Lieu</th><th>Participation</th><th>Actions</th></tr></thead>
+      <tbody>{rows}</tbody>
+    </table></div>
+    """
+
+    body = section_mere(
+        "Assemblée Générale — Parti ARC (Keur Massar)",
+        "Organisez les Assemblées Générales du parti ARC, répartissez les postes et gérez l'émargement.",
+        action_drawer("Créer une Assemblée Générale", add_form)
+        + section_fille("1", "Liste des Assemblées Générales", "Cliquez sur une AG pour gérer les participants, leurs postes et les présences", list_html),
+    )
+    return render_layout("Assemblée Générale ARC", "ag", stats, body, msg=msg, err=err)
+
+
+def render_ag_detail(
+    ag: sqlite3.Row,
+    participants: list[sqlite3.Row],
+    stats: dict[str, int],
+    msg: str = "",
+    err: str = "",
+) -> str:
+    nb_presents = sum(1 for p in participants if p["est_present"])
+    datalist_opts = "".join(f'<option value="{e(p)}">' for p in POSTES_PARTI_ARC)
+
+    p_rows = ""
+    for idx, p in enumerate(participants, start=1):
+        if p["est_present"]:
+            badge = '<span class="badge badge-green"><span class="badge-dot"></span>Présent</span>'
+            btn_lbl = "Marquer absent"
+            btn_cls = "btn btn-sm btn-secondary"
+        else:
+            badge = '<span class="badge badge-amber"><span class="badge-dot"></span>Attendu</span>'
+            btn_lbl = "✓ Présent"
+            btn_cls = "btn btn-sm"
+
+        p_rows += f"""
+        <tr>
+          <td><strong>N° {idx}</strong></td>
+          <td><div class="person-cell">{avatar_person(p['prenom'], p['nom'])}<strong>{e(p['prenom'])} {e(p['nom'])}</strong></div></td>
+          <td><span class="badge badge-blue">{e(p['poste'])}</span></td>
+          <td>{e(p['commune_quartier'] or '-')}</td>
+          <td>{phone_link(p['telephone'])}</td>
+          <td>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              {badge}
+              <form method="POST" action="/ag/{ag['id']}/participants/{p['id']}/toggle" style="display:inline;">
+                <button type="submit" class="{btn_cls}">{btn_lbl}</button>
+              </form>
+              <form method="POST" action="/ag/{ag['id']}/participants/{p['id']}/delete" onsubmit="return confirm('Retirer ce participant ?');" style="display:inline;">
+                <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+              </form>
+            </div>
+          </td>
+        </tr>"""
+    if not p_rows:
+        p_rows = '<tr><td colspan="6" class="muted">Aucun participant inscrit à cette Assemblée Générale.</td></tr>'
+
+    add_form = f"""
+    <form method="POST" action="/ag/{ag['id']}/participants/add">
+      <div class="form-grid">
+        <div class="form-field"><label>Prénom *</label><input type="text" name="prenom" required></div>
+        <div class="form-field"><label>Nom *</label><input type="text" name="nom" required></div>
+        <div class="form-field">
+          <label>Poste / Fonction (choisir ou saisir) *</label>
+          <input type="text" name="poste" list="postes-arc" placeholder="Ex: Secrétaire Général(e), Responsable Jeunes..." required>
+          <datalist id="postes-arc">{datalist_opts}</datalist>
+        </div>
+        <div class="form-field"><label>Commune / Quartier</label><input type="text" name="commune_quartier" placeholder="Ex: Keur Massar Nord — Nyandioran"></div>
+        <div class="form-field"><label>Téléphone</label><input type="text" name="telephone" placeholder="77 ..."></div>
+      </div>
+      <div style="margin-top:12px;"><button type="submit" class="btn">Ajouter à l'Assemblée Générale</button></div>
+    </form>
+    """
+
+    list_html = f"""
+    {table_toolbar("Filtrer par nom, poste ou quartier...", export_url=f"/export/ag/{ag['id']}.csv", export_label="Exporter liste (CSV)")}
+    <div class="table-wrap"><table>
+      <thead><tr><th>N°</th><th>Prénom &amp; Nom</th><th>Poste</th><th>Commune / Quartier</th><th>Téléphone</th><th>Émargement</th></tr></thead>
+      <tbody>{p_rows}</tbody>
+    </table></div>
+    """
+
+    breadcrumb = f'<div class="breadcrumb"><a href="/ag">Assemblées Générales</a> <span>›</span> <span><strong>{e(ag["titre"])}</strong></span></div>'
+    info_card = f"""
+    <div class="card">
+      <div><strong>Date :</strong> {e(ag['date_ag'])} • <strong>Lieu :</strong> {e(ag['lieu'])} • <strong>Présents :</strong> <span class="badge badge-green">{nb_presents} / {len(participants)}</span></div>
+      <div style="margin-top:6px;"><strong>Ordre du jour :</strong> {e(ag['ordre_du_jour'] or 'Non précisé')}</div>
+    </div>
+    """
+
+    body = breadcrumb + section_mere(
+        ag["titre"],
+        "Liste numérotée des participants, répartition des postes et émargement en direct",
+        info_card
+        + action_drawer("Ajouter un participant avec son poste", add_form, open_by_default=True)
+        + section_fille("1", f"Émargement & Postes ({len(participants)})", "Cochez les personnes présentes le jour de l'Assemblée Générale", list_html),
+    )
+    return render_layout(ag["titre"], "ag", stats, body, msg=msg, err=err)

@@ -1563,3 +1563,88 @@ def delete_user(conn: sqlite3.Connection, user_id: int) -> None:
     conn.execute("DELETE FROM utilisateurs WHERE id = ?", (user_id,))
 
 
+# ============================================================================
+# BLOC 6 — ASSEMBLÉE GÉNÉRALE (ARC) & ÉMARGEMENT PAR POSTE
+# ============================================================================
+def list_ags(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute(
+        """
+        SELECT ag.*,
+               (SELECT COUNT(*) FROM ag_participants p WHERE p.ag_id = ag.id) AS nb_inscrits,
+               (SELECT COUNT(*) FROM ag_participants p WHERE p.ag_id = ag.id AND p.est_present = 1) AS nb_presents
+        FROM assemblees_generales ag
+        ORDER BY ag.date_ag DESC, ag.id DESC
+        """
+    ).fetchall()
+
+
+def get_ag(conn: sqlite3.Connection, ag_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM assemblees_generales WHERE id = ?", (ag_id,)).fetchone()
+
+
+def create_ag(
+    conn: sqlite3.Connection,
+    titre: str,
+    date_ag: str = "",
+    lieu: str = "Keur Massar",
+    ordre_du_jour: str = "",
+) -> int:
+    titre = titre.strip()
+    if not titre:
+        raise ValueError("Le titre de l'Assemblée Générale est obligatoire.")
+    date_val = date_ag.strip().replace("T", " ") or None
+    if date_val:
+        cur = conn.execute(
+            "INSERT INTO assemblees_generales (titre, date_ag, lieu, ordre_du_jour) VALUES (?, ?, ?, ?)",
+            (titre, date_val, lieu.strip() or "Keur Massar", ordre_du_jour.strip() or None),
+        )
+    else:
+        cur = conn.execute(
+            "INSERT INTO assemblees_generales (titre, lieu, ordre_du_jour) VALUES (?, ?, ?)",
+            (titre, lieu.strip() or "Keur Massar", ordre_du_jour.strip() or None),
+        )
+    return cur.lastrowid
+
+
+def delete_ag(conn: sqlite3.Connection, ag_id: int) -> None:
+    conn.execute("DELETE FROM assemblees_generales WHERE id = ?", (ag_id,))
+
+
+def list_ag_participants(conn: sqlite3.Connection, ag_id: int) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM ag_participants WHERE ag_id = ? ORDER BY id ASC",
+        (ag_id,),
+    ).fetchall()
+
+
+def add_ag_participant(
+    conn: sqlite3.Connection,
+    ag_id: int,
+    prenom: str,
+    nom: str,
+    poste: str = "Militant(e)",
+    commune_quartier: str = "",
+    telephone: str = "",
+) -> int:
+    prenom = prenom.strip()
+    nom = nom.strip()
+    if not prenom or not nom:
+        raise ValueError("Le prénom et le nom sont obligatoires.")
+    cur = conn.execute(
+        """
+        INSERT INTO ag_participants (ag_id, prenom, nom, poste, commune_quartier, telephone, est_present)
+        VALUES (?, ?, ?, ?, ?, ?, 0)
+        """,
+        (ag_id, prenom, nom, poste.strip() or "Militant(e)", commune_quartier.strip() or None, telephone.strip() or None),
+    )
+    return cur.lastrowid
+
+
+def toggle_ag_participant_present(conn: sqlite3.Connection, participant_id: int) -> None:
+    conn.execute("UPDATE ag_participants SET est_present = 1 - est_present WHERE id = ?", (participant_id,))
+
+
+def delete_ag_participant(conn: sqlite3.Connection, participant_id: int) -> None:
+    conn.execute("DELETE FROM ag_participants WHERE id = ?", (participant_id,))
+
+

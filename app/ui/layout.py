@@ -1010,6 +1010,9 @@ def render_layout(
       <span class="nav-link-left">{ICONS['calendar']}<span>Audiences Bureau</span></span>
       <span class="nav-pill">{stats['total_audiences']}</span>
     </a>
+    <a class="{nav_cls('ag')}" href="/ag">
+      <span class="nav-link-left">{ICONS['shield']}<span>Assemblée Générale</span></span>
+    </a>
     <a class="{nav_cls('alliances')}" href="/alliances">
       <span class="nav-link-left">{ICONS['handshake']}<span>Alliances</span></span>
       <span class="nav-pill">{stats['total_alliances']}</span>

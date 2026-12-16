@@ -1,6 +1,8 @@
 """Vues HTML structurées en Sections Mères et Sections Filles."""
 
 from .bureau import (
+    render_ag_detail,
+    render_ags_page,
     render_alliances_page,
     render_audience_detail,
     render_audiences_page,
@@ -29,5 +31,7 @@ __all__ = [
     "render_search_page",
     "render_documents_page",
     "render_users_page",
+    "render_ags_page",
+    "render_ag_detail",
 ]
 
