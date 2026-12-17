@@ -82,22 +82,23 @@ def render_communes_home(
           </div>
         </div>"""
 
-    dept_options = ""
     dept_cards_html = ""
     for d in (departements or []):
-        dept_options += f'<option value="{d["id"]}">{e(d["nom"])} ({e(d["region"])})</option>'
         dept_cards_html += f"""
         <div class="commune-card">
-          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-            <div class="commune-title">{e(d['nom'])}</div>
-            <span class="badge badge-blue">{e(d['region'])}</span>
-          </div>
-          <div class="commune-meta">
-            <span><strong>{d['nb_communes']}</strong> commune(s)</span>
-            <span><strong>{d['nb_quartiers']}</strong> quartier(s)</span>
-            <span><strong>{d['nb_militants']}</strong> militant(s)</span>
-          </div>
+          <a href="/departements/{d['id']}" style="text-decoration:none; color:inherit; display:block;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+              <div class="commune-title">{e(d['nom'])}</div>
+              <span class="badge badge-blue">{e(d['region'])}</span>
+            </div>
+            <div class="commune-meta">
+              <span><strong>{d['nb_communes']}</strong> commune(s)</span>
+              <span><strong>{d['nb_quartiers']}</strong> quartier(s)</span>
+              <span><strong>{d['nb_militants']}</strong> militant(s)</span>
+            </div>
+          </a>
           <div style="display:flex; gap:6px; margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+            <a class="btn btn-sm" href="/departements/{d['id']}">Ouvrir</a>
             <a class="btn btn-sm btn-secondary" href="/departements/{d['id']}/edit">Modifier</a>
             <form method="POST" action="/departements/{d['id']}/delete" onsubmit="return confirm('Supprimer ce département et ses communes ?');" style="display:inline;">
               <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
@@ -115,16 +116,57 @@ def render_communes_home(
     </form>
     """
 
-    dept_field = (
-        f'<div class="form-field"><label>Département *</label><select name="departement_id" required>{dept_options}</select></div>'
-        if dept_options
-        else '<div class="form-field"><label>Département *</label><input type="text" name="departement" value="Keur Massar" required></div>'
+    body = analytics_banner + section_mere(
+        "Les Départements",
+        "Cliquez sur un département (ex. Keur Massar) pour voir et gérer ses communes.",
+        f'<div class="grid-cards">{dept_cards_html}</div>'
+        + action_drawer("Ajouter un nouveau Département", add_dept_form),
     )
+    return render_layout("Tableau de Bord — Départements", "communes", stats, body, msg=msg, err=err)
+
+
+def render_departement_detail(
+    departement: sqlite3.Row,
+    communes: list[sqlite3.Row],
+    stats: dict[str, int],
+    msg: str = "",
+    err: str = "",
+) -> str:
+    cards_html = ""
+    for c in communes:
+        target_cls = " target" if c["est_cible_principale"] else ""
+        badge = '<span class="badge badge-green"><span class="badge-dot"></span>Objectif Mairie 2027</span>' if c["est_cible_principale"] else ""
+        cards_html += f"""
+        <div class="commune-card{target_cls}">
+          <a href="/communes/{c['id']}" style="text-decoration:none; color:inherit; display:block;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+              <div class="commune-title">{e(c['nom'])}</div>
+              {badge}
+            </div>
+            <div class="muted">Département : {e(departement['nom'])}</div>
+            <div class="commune-meta">
+              <span><strong>{c['nb_sous_communes']}</strong> sous-comité(s)</span>
+              <span><strong>{c['nb_quartiers']}</strong> quartier(s)</span>
+              <span><strong>{c['nb_lieux_vote']}</strong> lieu(x) de vote</span>
+              <span><strong>{c['nb_responsables']}</strong> responsable(s)</span>
+              <span><strong>{c['nb_militants']}</strong> militant(s)</span>
+            </div>
+          </a>
+          <div style="display:flex; gap:6px; margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+            <a class="btn btn-sm" href="/communes/{c['id']}">Ouvrir</a>
+            <a class="btn btn-sm btn-secondary" href="/communes/{c['id']}/edit">Modifier</a>
+            <form method="POST" action="/communes/{c['id']}/delete" onsubmit="return confirm('Supprimer cette commune et tout son contenu ?');" style="display:inline;">
+              <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+            </form>
+          </div>
+        </div>"""
+    if not cards_html:
+        cards_html = '<div class="muted">Aucune commune enregistrée dans ce département.</div>'
 
     add_commune_form = f"""
     <form method="POST" action="/communes/create">
+      <input type="hidden" name="departement_id" value="{departement['id']}">
       <div class="form-grid">
-        {dept_field}
         <div class="form-field">
           <label>Nom de la commune *</label>
           <input type="text" name="nom" placeholder="Ex: Malika, Jaxaay-Parcelles..." required>
@@ -137,33 +179,22 @@ def render_communes_home(
           </select>
         </div>
       </div>
-      <div style="margin-top:12px;">
-        <button type="submit" class="btn">Enregistrer la commune</button>
-      </div>
+      <div style="margin-top:12px;"><button type="submit" class="btn">Enregistrer la commune</button></div>
     </form>
     """
 
-    dept_section = ""
-    if departements is not None:
-        dept_section = section_mere(
-            "1. Les Départements",
-            "Créez d'abord un département avant d'y rattacher des communes.",
-            f'<div class="grid-cards">{dept_cards_html}</div>'
-            + action_drawer("Ajouter un nouveau Département", add_dept_form),
-        )
-
-    contenu_mere = (
+    breadcrumb = f'<div class="breadcrumb"><a href="/">Départements</a> <span>›</span> <span><strong>{e(departement["nom"])}</strong></span></div>'
+    contenu = (
         f'<div class="grid-cards">{cards_html}</div>'
-        + action_drawer("Ajouter une nouvelle Commune", add_commune_form)
-        + import_drawer("Importer des communes (Excel / CSV)", "communes", "/")
+        + action_drawer(f"Ajouter une Commune dans {departement['nom']}", add_commune_form)
+        + import_drawer("Importer des communes (Excel / CSV)", "communes", f"/departements/{departement['id']}", default_commune_id=None)
     )
-
-    body = analytics_banner + dept_section + section_mere(
-        "2. Les Communes" if departements is not None else "Les Communes",
-        "Sélectionnez une commune (ex. Keur Massar Nord) pour gérer ses sous-comités, quartiers et lieux de vote.",
-        contenu_mere,
+    body = breadcrumb + section_mere(
+        f"Communes de : {departement['nom']}",
+        f"Région : {e(departement['region'])} • Cliquez sur une commune pour gérer ses sous-comités, quartiers et lieux de vote.",
+        contenu,
     )
-    return render_layout("Tableau de Bord — Territoire", "communes", stats, body, msg=msg, err=err)
+    return render_layout(f"Département : {departement['nom']}", "communes", stats, body, msg=msg, err=err)
 
 
 def render_commune_detail(

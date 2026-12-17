@@ -26,16 +26,22 @@ class TestYouImmoCampaign(unittest.TestCase):
         html_text = body.decode("utf-8")
         self.assertNotIn("SECTION MÈRE", html_text)
         self.assertNotIn("SECTION FILLE", html_text)
-        self.assertIn("Keur Massar Nord", html_text)
-        self.assertIn("Yeumbeul Nord", html_text)
-        self.assertIn("Boune", html_text)
+        self.assertIn("Keur Massar", html_text)
 
-        # Ajouter une nouvelle commune
+        # Cliquer sur le département Keur Massar affiche ses communes
+        status, _, body = self.router.handle("GET", "/departements/1")
+        self.assertEqual(status, 200)
+        dept_html = body.decode("utf-8")
+        self.assertIn("Keur Massar Nord", dept_html)
+        self.assertIn("Yeumbeul Nord", dept_html)
+        self.assertIn("Boune", dept_html)
+
+        # Ajouter une nouvelle commune dans Keur Massar
         status, _, _ = self.router.handle(
-            "POST", "/communes/create", {"nom": ["Malika"], "departement": ["Keur Massar"]}
+            "POST", "/communes/create", {"nom": ["Malika"], "departement_id": ["1"]}
         )
         self.assertEqual(status, 303)
-        status, _, body = self.router.handle("GET", "/")
+        status, _, body = self.router.handle("GET", "/departements/1")
         self.assertIn("Malika", body.decode("utf-8"))
 
         # Vérifier la page détail Commune -> Sous-communes, Quartiers et Lieux de vote
@@ -448,7 +454,7 @@ class TestYouImmoCampaign(unittest.TestCase):
         # Modifier commune
         st, _, _ = self.router.handle("POST", "/communes/2/edit", form={"nom": ["Keur Massar Sud Modifié"], "departement": ["Keur Massar"], "est_cible_principale": ["0"]})
         self.assertEqual(st, 303)
-        st, _, body = self.router.handle("GET", "/")
+        st, _, body = self.router.handle("GET", "/departements/1")
         self.assertIn("Keur Massar Sud Modifié", body.decode("utf-8"))
 
         # Modifier quartier

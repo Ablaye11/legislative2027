@@ -155,8 +155,15 @@ class RouterApp:
             if method == "GET":
                 if path == "/":
                     departements = repo.list_departements(conn)
-                    communes = repo.list_communes(conn)
-                    return _html_response(ui.render_communes_home(communes, stats, msg=msg, err=err, departements=departements))
+                    return _html_response(ui.render_communes_home([], stats, msg=msg, err=err, departements=departements))
+
+                if m := re.fullmatch(r"/departements/(\d+)", path):
+                    dept_id = int(m.group(1))
+                    dept = repo.get_departement(conn, dept_id)
+                    if not dept:
+                        return _html_response("<h1>Département introuvable</h1>", 404)
+                    communes = repo.list_communes(conn, departement_id=dept_id)
+                    return _html_response(ui.render_departement_detail(dept, communes, stats, msg=msg, err=err))
 
                 if m := re.fullmatch(r"/communes/(\d+)", path):
                     commune_id = int(m.group(1))
@@ -523,14 +530,15 @@ class RouterApp:
                         return _redirect("/", msg="Département supprimé.")
 
                     if path == "/communes/create":
+                        dept_id = _to_int(fget("departement_id"))
                         repo.create_commune(
                             conn,
                             nom=fget("nom"),
                             departement=fget("departement", "Keur Massar"),
                             est_cible_principale=fget("est_cible_principale") == "1",
-                            departement_id=_to_int(fget("departement_id")),
+                            departement_id=dept_id,
                         )
-                        return _redirect("/", msg="Commune ajoutée avec succès.")
+                        return _redirect(f"/departements/{dept_id}" if dept_id else "/", msg="Commune ajoutée avec succès.")
 
                     if m := re.fullmatch(r"/communes/(\d+)/sous-communes/create", path):
                         cid = int(m.group(1))

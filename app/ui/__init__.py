@@ -14,12 +14,14 @@ from .militants import render_non_votants_page, render_transferts_page
 from .territorial import (
     render_commune_detail,
     render_communes_home,
+    render_departement_detail,
     render_lieu_vote_detail,
     render_quartier_detail,
 )
 
 __all__ = [
     "render_communes_home",
+    "render_departement_detail",
     "render_commune_detail",
     "render_quartier_detail",
     "render_lieu_vote_detail",
