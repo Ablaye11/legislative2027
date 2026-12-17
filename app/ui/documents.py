@@ -96,7 +96,7 @@ def render_documents_page(
             <option value="non_votants">Cartes Non-Votants</option>
             <option value="transferts">Changements de lieu de vote</option>
             <option value="communes">Communes</option>
-            <option value="sous_communes">Sous-communes</option>
+            <option value="sous_communes">Sous-comités</option>
             <option value="quartiers">Quartiers</option>
             <option value="lieux_de_vote">Lieux de vote</option>
             <option value="alliances">Alliances politiques</option>
@@ -124,7 +124,7 @@ def render_documents_page(
         <a class="btn btn-sm btn-secondary" href="/documents/modele/non_votants">Non-Votants</a>
         <a class="btn btn-sm btn-secondary" href="/documents/modele/transferts">Transferts</a>
         <a class="btn btn-sm btn-secondary" href="/documents/modele/quartiers">Quartiers</a>
-        <a class="btn btn-sm btn-secondary" href="/documents/modele/sous_communes">Sous-communes</a>
+        <a class="btn btn-sm btn-secondary" href="/documents/modele/sous_communes">Sous-comités</a>
         <a class="btn btn-sm btn-secondary" href="/documents/modele/lieux_de_vote">Lieux de vote</a>
         <a class="btn btn-sm btn-secondary" href="/documents/modele/alliances">Alliances</a>
       </div>

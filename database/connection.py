@@ -51,10 +51,22 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
             conn.execute("ALTER TABLE audience_participants ADD COLUMN adresse_libre TEXT")
         if "est_passe" not in cols:
             conn.execute("ALTER TABLE audience_participants ADD COLUMN est_passe INTEGER NOT NULL DEFAULT 0")
+        c_cols = {r["name"] for r in conn.execute("PRAGMA table_info(communes)").fetchall()}
+        if "departement_id" not in c_cols:
+            conn.execute("ALTER TABLE communes ADD COLUMN departement_id INTEGER")
         if seed:
             count = conn.execute("SELECT COUNT(*) FROM communes").fetchone()[0]
             if count == 0:
                 _seed_initial_data(conn)
+        # Rattacher toute commune existante à son département
+        for c_row in conn.execute("SELECT id, departement FROM communes WHERE departement_id IS NULL").fetchall():
+            d_nom = (c_row["departement"] or "Keur Massar").strip()
+            d_row = conn.execute("SELECT id FROM departements WHERE LOWER(nom) = LOWER(?)", (d_nom,)).fetchone()
+            if d_row:
+                d_id = d_row["id"]
+            else:
+                d_id = conn.execute("INSERT INTO departements (nom, region) VALUES (?, 'Dakar')", (d_nom,)).lastrowid
+            conn.execute("UPDATE communes SET departement_id = ? WHERE id = ?", (d_id, c_row["id"]))
         user_count = conn.execute("SELECT COUNT(*) FROM utilisateurs").fetchone()[0]
         if user_count == 0:
             from .repositories import hash_password
@@ -69,15 +81,20 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
 
 def _seed_initial_data(conn: sqlite3.Connection) -> None:
     """Données initiales organisées par Sections Mères et Filles."""
-    # Section Mère : Communes
+    # Section Mère : Département
+    km_dept_id = conn.execute(
+        "INSERT INTO departements (nom, region) VALUES ('Keur Massar', 'Dakar')"
+    ).lastrowid
+
+    # Fille 1.0 : Communes du département
     conn.executemany(
-        "INSERT INTO communes (nom, departement, est_cible_principale) VALUES (?, ?, ?)",
+        "INSERT INTO communes (departement_id, nom, departement, est_cible_principale) VALUES (?, ?, ?, ?)",
         [
-            ("Keur Massar Nord", "Keur Massar", 1),
-            ("Keur Massar Sud", "Keur Massar", 0),
-            ("Yeumbeul Nord", "Keur Massar", 0),
-            ("Yeumbeul Sud", "Keur Massar", 0),
-            ("Boune", "Keur Massar", 0),
+            (km_dept_id, "Keur Massar Nord", "Keur Massar", 1),
+            (km_dept_id, "Keur Massar Sud", "Keur Massar", 0),
+            (km_dept_id, "Yeumbeul Nord", "Keur Massar", 0),
+            (km_dept_id, "Yeumbeul Sud", "Keur Massar", 0),
+            (km_dept_id, "Boune", "Keur Massar", 0),
         ],
     )
 

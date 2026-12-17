@@ -1001,8 +1001,8 @@ def render_layout(
 
     <div class="nav-group-label">Territoire</div>
     <a class="{nav_cls('communes')}" href="/">
-      <span class="nav-link-left">{ICONS['map']}<span>Communes</span></span>
-      <span class="nav-pill">{stats['total_communes']}</span>
+      <span class="nav-link-left">{ICONS['map']}<span>Départements &amp; Communes</span></span>
+      <span class="nav-pill">{stats.get('total_departements', 1)} / {stats['total_communes']}</span>
     </a>
 
     <div class="nav-group-label">Bureau &amp; Partenaires</div>
@@ -1060,7 +1060,7 @@ def render_layout(
       <div class="kpi-card">
         <div class="kpi-top"><span class="kpi-label">Communes</span><span class="kpi-icon">{ICONS['map']}</span></div>
         <div class="kpi-val">{stats['total_communes']}</div>
-        <div class="kpi-foot">{stats['total_sous_communes']} sous-commune(s)</div>
+        <div class="kpi-foot">{stats['total_sous_communes']} sous-comité(s)</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-top"><span class="kpi-label">Quartiers</span><span class="kpi-icon">{ICONS['map']}</span></div>

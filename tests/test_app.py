@@ -50,7 +50,7 @@ class TestYouImmoCampaign(unittest.TestCase):
         status, _, body = self.router.handle("GET", f"/communes/{malika_id}")
         self.assertEqual(status, 200)
         detail_html = body.decode("utf-8")
-        self.assertIn("1. Sous-communes", detail_html)
+        self.assertIn("1. Sous-comités", detail_html)
         self.assertIn("2. Quartiers", detail_html)
         self.assertIn("3. Lieux de vote", detail_html)
         self.assertIn("Malika Plage", detail_html)

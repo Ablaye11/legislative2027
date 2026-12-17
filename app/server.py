@@ -154,8 +154,9 @@ class RouterApp:
             # -------------------- GET ROUTES --------------------
             if method == "GET":
                 if path == "/":
+                    departements = repo.list_departements(conn)
                     communes = repo.list_communes(conn)
-                    return _html_response(ui.render_communes_home(communes, stats, msg=msg, err=err))
+                    return _html_response(ui.render_communes_home(communes, stats, msg=msg, err=err, departements=departements))
 
                 if m := re.fullmatch(r"/communes/(\d+)", path):
                     commune_id = int(m.group(1))
@@ -280,6 +281,16 @@ class RouterApp:
                     return _file_response(io_utils.rows_to_csv_bytes(headers, data), f"assemblee_generale_{ag_id}.csv", "text/csv; charset=utf-8")
 
                 # --- Routes de modification (GET) ---
+                if m := re.fullmatch(r"/departements/(\d+)/edit", path):
+                    d = repo.get_departement(conn, int(m.group(1)))
+                    if not d:
+                        return _html_response("<h1>Département introuvable</h1>", 404)
+                    fields = (
+                        f'<div class="form-field"><label>Nom *</label><input type="text" name="nom" value="{ui.layout.e(d["nom"])}" required></div>'
+                        f'<div class="form-field"><label>Région</label><input type="text" name="region" value="{ui.layout.e(d["region"])}"></div>'
+                    )
+                    return _html_response(ui.layout.render_edit_form(f"Modifier : {d['nom']}", "communes", f"/departements/{d['id']}/edit", "/", fields, stats))
+
                 if m := re.fullmatch(r"/communes/(\d+)/edit", path):
                     c = repo.get_commune(conn, int(m.group(1)))
                     if not c:
@@ -499,12 +510,25 @@ class RouterApp:
             # -------------------- POST ROUTES --------------------
             if method == "POST":
                 try:
+                    if path == "/departements/create":
+                        repo.create_departement(conn, nom=fget("nom"), region=fget("region", "Dakar"))
+                        return _redirect("/", msg="Département ajouté avec succès.")
+
+                    if m := re.fullmatch(r"/departements/(\d+)/edit", path):
+                        repo.update_departement(conn, int(m.group(1)), fget("nom"), fget("region", "Dakar"))
+                        return _redirect("/", msg="Département modifié.")
+
+                    if m := re.fullmatch(r"/departements/(\d+)/delete", path):
+                        repo.delete_departement(conn, int(m.group(1)))
+                        return _redirect("/", msg="Département supprimé.")
+
                     if path == "/communes/create":
                         repo.create_commune(
                             conn,
                             nom=fget("nom"),
                             departement=fget("departement", "Keur Massar"),
                             est_cible_principale=fget("est_cible_principale") == "1",
+                            departement_id=_to_int(fget("departement_id")),
                         )
                         return _redirect("/", msg="Commune ajoutée avec succès.")
 

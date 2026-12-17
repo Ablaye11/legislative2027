@@ -26,6 +26,7 @@ def get_global_stats(conn: sqlite3.Connection) -> dict[str, int]:
     other = conn.execute(
         """
         SELECT
+            (SELECT COUNT(*) FROM departements) AS total_departements,
             (SELECT COUNT(*) FROM communes) AS total_communes,
             (SELECT COUNT(*) FROM sous_communes) AS total_sous_communes,
             (SELECT COUNT(*) FROM quartiers) AS total_quartiers,
@@ -43,11 +44,57 @@ def get_global_stats(conn: sqlite3.Connection) -> dict[str, int]:
 
 
 # ============================================================================
-# BLOC 1 — TERRITOIRE (MÈRE : COMMUNES -> FILLES : SOUS-COMMUNES, QUARTIERS, LIEUX DE VOTE)
+# BLOC 1 — TERRITOIRE (MÈRE : DÉPARTEMENTS -> FILLES : COMMUNES, SOUS-COMITÉS, QUARTIERS, LIEUX DE VOTE)
 # ============================================================================
-def list_communes(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+def list_departements(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute(
         """
+        SELECT
+            d.*,
+            (SELECT COUNT(*) FROM communes c WHERE c.departement_id = d.id) AS nb_communes,
+            (SELECT COUNT(*) FROM quartiers q JOIN communes c ON c.id = q.commune_id WHERE c.departement_id = d.id) AS nb_quartiers,
+            (SELECT COUNT(*) FROM militants m JOIN quartiers q ON q.id = m.quartier_id JOIN communes c ON c.id = q.commune_id WHERE c.departement_id = d.id) AS nb_militants
+        FROM departements d
+        ORDER BY d.nom ASC
+        """
+    ).fetchall()
+
+
+def get_departement(conn: sqlite3.Connection, departement_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM departements WHERE id = ?", (departement_id,)).fetchone()
+
+
+def create_departement(conn: sqlite3.Connection, nom: str, region: str = "Dakar") -> int:
+    nom = nom.strip()
+    if not nom:
+        raise ValueError("Le nom du département est obligatoire.")
+    cur = conn.execute(
+        "INSERT INTO departements (nom, region) VALUES (?, ?)",
+        (nom, region.strip() or "Dakar"),
+    )
+    return cur.lastrowid
+
+
+def update_departement(conn: sqlite3.Connection, departement_id: int, nom: str, region: str = "Dakar") -> None:
+    nom = nom.strip()
+    if not nom:
+        raise ValueError("Le nom du département est obligatoire.")
+    conn.execute(
+        "UPDATE departements SET nom = ?, region = ? WHERE id = ?",
+        (nom, region.strip() or "Dakar", departement_id),
+    )
+    conn.execute("UPDATE communes SET departement = ? WHERE departement_id = ?", (nom, departement_id))
+
+
+def delete_departement(conn: sqlite3.Connection, departement_id: int) -> None:
+    conn.execute("DELETE FROM departements WHERE id = ?", (departement_id,))
+
+
+def list_communes(conn: sqlite3.Connection, departement_id: int | None = None) -> list[sqlite3.Row]:
+    where = "WHERE c.departement_id = ?" if departement_id is not None else ""
+    params = [departement_id] if departement_id is not None else []
+    return conn.execute(
+        f"""
         SELECT
             c.*,
             (SELECT COUNT(*) FROM sous_communes sc WHERE sc.commune_id = c.id) AS nb_sous_communes,
@@ -60,8 +107,10 @@ def list_communes(conn: sqlite3.Connection) -> list[sqlite3.Row]:
              JOIN quartiers q ON q.id = m.quartier_id
              WHERE q.commune_id = c.id AND m.est_responsable = 1) AS nb_responsables
         FROM communes c
+        {where}
         ORDER BY c.est_cible_principale DESC, c.nom ASC
-        """
+        """,
+        params,
     ).fetchall()
 
 
@@ -74,15 +123,29 @@ def create_commune(
     nom: str,
     departement: str = "Keur Massar",
     est_cible_principale: bool = False,
+    departement_id: int | None = None,
 ) -> int:
     nom = nom.strip()
     if not nom:
         raise ValueError("Le nom de la commune est obligatoire.")
+    dept_name = departement.strip() or "Keur Massar"
+    if departement_id is not None:
+        d = get_departement(conn, departement_id)
+        if d:
+            dept_name = d["nom"]
+    else:
+        d = conn.execute("SELECT id, nom FROM departements WHERE LOWER(nom) = LOWER(?)", (dept_name,)).fetchone()
+        if d:
+            departement_id = d["id"]
+            dept_name = d["nom"]
+        else:
+            departement_id = create_departement(conn, dept_name)
+
     if est_cible_principale:
         conn.execute("UPDATE communes SET est_cible_principale = 0")
     cur = conn.execute(
-        "INSERT INTO communes (nom, departement, est_cible_principale) VALUES (?, ?, ?)",
-        (nom, departement.strip() or "Keur Massar", 1 if est_cible_principale else 0),
+        "INSERT INTO communes (departement_id, nom, departement, est_cible_principale) VALUES (?, ?, ?, ?)",
+        (departement_id, nom, dept_name, 1 if est_cible_principale else 0),
     )
     return cur.lastrowid
 

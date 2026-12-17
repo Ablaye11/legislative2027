@@ -24,6 +24,7 @@ def render_communes_home(
     stats: dict[str, int],
     msg: str = "",
     err: str = "",
+    departements: list[sqlite3.Row] | None = None,
 ) -> str:
     total_m = max(1, stats["total_militants"])
     pct_votants = round((stats["total_votants"] / total_m) * 100)
@@ -66,7 +67,7 @@ def render_communes_home(
             </div>
             <div class="muted">Département : {e(c['departement'])}</div>
             <div class="commune-meta">
-              <span><strong>{c['nb_sous_communes']}</strong> sous-commune(s)</span>
+              <span><strong>{c['nb_sous_communes']}</strong> sous-comité(s)</span>
               <span><strong>{c['nb_quartiers']}</strong> quartier(s)</span>
               <span><strong>{c['nb_lieux_vote']}</strong> lieu(x) de vote</span>
               <span><strong>{c['nb_responsables']}</strong> responsable(s)</span>
@@ -81,16 +82,52 @@ def render_communes_home(
           </div>
         </div>"""
 
-    add_commune_form = """
+    dept_options = ""
+    dept_cards_html = ""
+    for d in (departements or []):
+        dept_options += f'<option value="{d["id"]}">{e(d["nom"])} ({e(d["region"])})</option>'
+        dept_cards_html += f"""
+        <div class="commune-card">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+            <div class="commune-title">{e(d['nom'])}</div>
+            <span class="badge badge-blue">{e(d['region'])}</span>
+          </div>
+          <div class="commune-meta">
+            <span><strong>{d['nb_communes']}</strong> commune(s)</span>
+            <span><strong>{d['nb_quartiers']}</strong> quartier(s)</span>
+            <span><strong>{d['nb_militants']}</strong> militant(s)</span>
+          </div>
+          <div style="display:flex; gap:6px; margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+            <a class="btn btn-sm btn-secondary" href="/departements/{d['id']}/edit">Modifier</a>
+            <form method="POST" action="/departements/{d['id']}/delete" onsubmit="return confirm('Supprimer ce département et ses communes ?');" style="display:inline;">
+              <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
+            </form>
+          </div>
+        </div>"""
+
+    add_dept_form = """
+    <form method="POST" action="/departements/create">
+      <div class="form-grid">
+        <div class="form-field"><label>Nom du département *</label><input type="text" name="nom" placeholder="Ex: Keur Massar, Pikine..." required></div>
+        <div class="form-field"><label>Région</label><input type="text" name="region" value="Dakar"></div>
+      </div>
+      <div style="margin-top:12px;"><button type="submit" class="btn">Enregistrer le département</button></div>
+    </form>
+    """
+
+    dept_field = (
+        f'<div class="form-field"><label>Département *</label><select name="departement_id" required>{dept_options}</select></div>'
+        if dept_options
+        else '<div class="form-field"><label>Département *</label><input type="text" name="departement" value="Keur Massar" required></div>'
+    )
+
+    add_commune_form = f"""
     <form method="POST" action="/communes/create">
       <div class="form-grid">
+        {dept_field}
         <div class="form-field">
           <label>Nom de la commune *</label>
           <input type="text" name="nom" placeholder="Ex: Malika, Jaxaay-Parcelles..." required>
-        </div>
-        <div class="form-field">
-          <label>Département</label>
-          <input type="text" name="departement" value="Keur Massar">
         </div>
         <div class="form-field">
           <label>Commune cible principale ?</label>
@@ -106,18 +143,27 @@ def render_communes_home(
     </form>
     """
 
+    dept_section = ""
+    if departements is not None:
+        dept_section = section_mere(
+            "1. Les Départements",
+            "Créez d'abord un département avant d'y rattacher des communes.",
+            f'<div class="grid-cards">{dept_cards_html}</div>'
+            + action_drawer("Ajouter un nouveau Département", add_dept_form),
+        )
+
     contenu_mere = (
         f'<div class="grid-cards">{cards_html}</div>'
         + action_drawer("Ajouter une nouvelle Commune", add_commune_form)
         + import_drawer("Importer des communes (Excel / CSV)", "communes", "/")
     )
 
-    body = analytics_banner + section_mere(
-        "Les Communes",
-        "Sélectionnez une commune (ex. Keur Massar Nord) pour gérer ses sous-communes, quartiers et lieux de vote.",
+    body = analytics_banner + dept_section + section_mere(
+        "2. Les Communes" if departements is not None else "Les Communes",
+        "Sélectionnez une commune (ex. Keur Massar Nord) pour gérer ses sous-comités, quartiers et lieux de vote.",
         contenu_mere,
     )
-    return render_layout("Tableau de Bord — Communes", "communes", stats, body, msg=msg, err=err)
+    return render_layout("Tableau de Bord — Territoire", "communes", stats, body, msg=msg, err=err)
 
 
 def render_commune_detail(
@@ -136,7 +182,7 @@ def render_commune_detail(
         sel = " selected" if selected_sc_id == sc["id"] else ""
         sc_options += f'<option value="{sc["id"]}"{sel}>{e(sc["nom"])}</option>'
 
-    # --- 1. Sous-communes ---
+    # --- 1. Sous-comités ---
     sc_rows = ""
     for sc in sous_communes:
         sc_rows += f"""
@@ -156,27 +202,27 @@ def render_commune_detail(
           </td>
         </tr>"""
     if not sc_rows:
-        sc_rows = '<tr><td colspan="4" class="muted">Aucune sous-commune enregistrée pour le moment.</td></tr>'
+        sc_rows = '<tr><td colspan="4" class="muted">Aucun sous-comité enregistré pour le moment.</td></tr>'
 
     add_sc_form = f"""
     <form method="POST" action="/communes/{commune['id']}/sous-communes/create">
       <div class="form-grid">
-        <div class="form-field"><label>Nom de la sous-commune *</label><input type="text" name="nom" placeholder="Ex: Zone Nord, Secteur Est..." required></div>
+        <div class="form-field"><label>Nom du sous-comité *</label><input type="text" name="nom" placeholder="Ex: Zone Nord, Secteur Est..." required></div>
         <div class="form-field"><label>Description</label><input type="text" name="description" placeholder="Précisions géographiques"></div>
       </div>
-      <div style="margin-top:10px;"><button type="submit" class="btn">Ajouter la sous-commune</button></div>
+      <div style="margin-top:10px;"><button type="submit" class="btn">Ajouter le sous-comité</button></div>
     </form>
     """
 
     fille_sc_html = f"""
     <div id="sous-communes">
-      {table_toolbar("Filtrer les sous-communes...")}
+      {table_toolbar("Filtrer les sous-comités...")}
       <div class="table-wrap"><table>
-        <thead><tr><th>Sous-commune</th><th>Description</th><th>Quartiers rattachés</th><th>Action</th></tr></thead>
+        <thead><tr><th>Sous-comité</th><th>Description</th><th>Quartiers rattachés</th><th>Action</th></tr></thead>
         <tbody>{sc_rows}</tbody>
       </table></div>
-      {action_drawer("Ajouter une Sous-commune", add_sc_form)}
-      {import_drawer("Importer des sous-communes (Excel / CSV)", "sous_communes", f"/communes/{commune['id']}#sous-communes", default_commune_id=commune['id'])}
+      {action_drawer("Ajouter un Sous-comité", add_sc_form)}
+      {import_drawer("Importer des sous-comités (Excel / CSV)", "sous_communes", f"/communes/{commune['id']}#sous-communes", default_commune_id=commune['id'])}
     </div>
     """
 
@@ -222,7 +268,7 @@ def render_commune_detail(
     <form method="POST" action="/communes/{commune['id']}/quartiers/create">
       <div class="form-grid">
         <div class="form-field"><label>Nom du quartier *</label><input type="text" name="nom" placeholder="Ex: Nyandioran, Darou Salam..." required></div>
-        <div class="form-field"><label>Sous-commune (optionnel)</label><select name="sous_commune_id">{sc_options}</select></div>
+        <div class="form-field"><label>Sous-comité (optionnel)</label><select name="sous_commune_id">{sc_options}</select></div>
         <div class="form-field"><label>Population estimée</label><input type="number" name="population_estimee" min="0" placeholder="Ex: 15000"></div>
       </div>
       {f'<div class="form-field" style="margin-top:10px;"><label>Lieux de vote associés (optionnel)</label><div class="checkbox-group">{lv_checkboxes}</div></div>' if lv_checkboxes else ''}
@@ -235,7 +281,7 @@ def render_commune_detail(
       {filter_sc_html}
       {table_toolbar("Filtrer un quartier...", export_url=f"/export/quartiers.csv?commune_id={commune['id']}", export_label="Quartiers CSV")}
       <div class="table-wrap"><table>
-        <thead><tr><th>Quartier</th><th>Sous-commune</th><th>Responsables</th><th>Militants</th><th>Lieux de vote</th><th>Action</th></tr></thead>
+        <thead><tr><th>Quartier</th><th>Sous-comité</th><th>Responsables</th><th>Militants</th><th>Lieux de vote</th><th>Action</th></tr></thead>
         <tbody>{q_rows}</tbody>
       </table></div>
       {action_drawer(f"Ajouter un Quartier dans {commune['nom']}", add_quartier_form)}
@@ -298,7 +344,7 @@ def render_commune_detail(
 
     quick_nav = f"""
     <div class="tabs">
-      <a class="tab-link {'active' if active_tab=='sous_communes' else ''}" href="#sous-communes">1. Sous-communes ({len(sous_communes)})</a>
+      <a class="tab-link {'active' if active_tab=='sous_communes' else ''}" href="#sous-communes">1. Sous-comités ({len(sous_communes)})</a>
       <a class="tab-link {'active' if active_tab=='quartiers' else ''}" href="#quartiers">2. Quartiers ({len(quartiers)})</a>
       <a class="tab-link {'active' if active_tab=='lieux' else ''}" href="#lieux-vote">3. Lieux de vote ({len(lieux_vote)})</a>
       <a class="btn btn-sm btn-secondary" href="/export/militants.csv?commune_id={commune['id']}">{ICONS['download']}<span>Exporter militants (CSV)</span></a>
@@ -308,7 +354,7 @@ def render_commune_detail(
 
     sections = (
         quick_nav
-        + section_fille("1", "Sous-communes", f"Subdivisions internes de {commune['nom']}", fille_sc_html)
+        + section_fille("1", "Sous-comités", f"Subdivisions internes de {commune['nom']}", fille_sc_html)
         + section_fille("2", "Quartiers", "Cliquez sur un quartier (ex. Nyandioran) pour gérer ses responsables et militants", fille_quartiers_html)
         + section_fille("3", "Lieux de vote", "Cliquez sur un lieu de vote pour voir tous les quartiers qui y votent", fille_lieux_html)
     )
@@ -472,7 +518,7 @@ def render_quartier_detail(
     {import_drawer(f"Importer une liste de militants dans {quartier['nom']} (Excel / CSV)", "militants", f"/quartiers/{quartier['id']}", default_quartier_id=quartier['id'])}
     """
 
-    sc_info = f" • Sous-commune : <strong>{e(quartier['sous_commune_nom'])}</strong>" if quartier["sous_commune_nom"] else ""
+    sc_info = f" • Sous-comité : <strong>{e(quartier['sous_commune_nom'])}</strong>" if quartier["sous_commune_nom"] else ""
     breadcrumb = f"""
     <div class="breadcrumb">
       <a href="/">Communes</a> <span>›</span>
@@ -550,7 +596,7 @@ def render_lieu_vote_detail(
     fille_quartiers = f"""
     {table_toolbar("Filtrer les quartiers rattachés...")}
     <div class="table-wrap"><table>
-      <thead><tr><th>Quartier</th><th>Sous-commune</th><th>Votants disponibles</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Quartier</th><th>Sous-comité</th><th>Votants disponibles</th><th>Actions</th></tr></thead>
       <tbody>{q_rows}</tbody>
     </table></div>
     {link_form}

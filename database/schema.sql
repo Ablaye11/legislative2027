@@ -6,14 +6,23 @@
 PRAGMA foreign_keys = ON;
 
 -- ============================================================================
--- BLOC 1 — SECTION MÈRE : TERRITOIRE (COMMUNES)
---   └── Fille 1.1 : Sous-communes
+-- BLOC 1 — SECTION MÈRE : TERRITOIRE (DÉPARTEMENTS -> COMMUNES)
+--   └── Fille 1.0 : Communes (rattachées à un Département)
+--   └── Fille 1.1 : Sous-comités
 --   └── Fille 1.2 : Quartiers (devient Section Mère pour Responsables & Militants)
 --   └── Fille 1.3 : Lieux de vote & liaison N:M Quartiers <-> Lieux de vote
 -- ============================================================================
 
+CREATE TABLE IF NOT EXISTS departements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nom TEXT NOT NULL UNIQUE,
+    region TEXT NOT NULL DEFAULT 'Dakar',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS communes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    departement_id INTEGER REFERENCES departements(id) ON DELETE CASCADE,
     nom TEXT NOT NULL UNIQUE,
     departement TEXT NOT NULL DEFAULT 'Keur Massar',
     est_cible_principale INTEGER NOT NULL DEFAULT 0 CHECK (est_cible_principale IN (0, 1)),
