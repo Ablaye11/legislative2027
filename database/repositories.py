@@ -165,16 +165,27 @@ def list_sous_communes(conn: sqlite3.Connection, commune_id: int) -> list[sqlite
 
 
 def create_sous_commune(
-    conn: sqlite3.Connection, commune_id: int, nom: str, description: str = ""
+    conn: sqlite3.Connection,
+    commune_id: int,
+    nom: str,
+    description: str = "",
+    quartier_ids: list[int] | None = None,
 ) -> int:
     nom = nom.strip()
     if not nom:
-        raise ValueError("Le nom de la sous-commune est obligatoire.")
+        raise ValueError("Le nom du sous-comité est obligatoire.")
     cur = conn.execute(
         "INSERT INTO sous_communes (commune_id, nom, description) VALUES (?, ?, ?)",
         (commune_id, nom, description.strip() or None),
     )
-    return cur.lastrowid
+    sc_id = cur.lastrowid
+    if quartier_ids:
+        for q_id in quartier_ids:
+            conn.execute(
+                "UPDATE quartiers SET sous_commune_id = ? WHERE id = ? AND commune_id = ?",
+                (sc_id, q_id, commune_id),
+            )
+    return sc_id
 
 
 # --- Fille 1.2 : Quartiers (Mère pour Responsables & Militants) ---

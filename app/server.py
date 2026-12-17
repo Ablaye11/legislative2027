@@ -542,8 +542,10 @@ class RouterApp:
 
                     if m := re.fullmatch(r"/communes/(\d+)/sous-communes/create", path):
                         cid = int(m.group(1))
-                        repo.create_sous_commune(conn, cid, fget("nom"), fget("description"))
-                        return _redirect(f"/communes/{cid}#sous-communes", msg="Sous-commune ajoutée.")
+                        repo.create_sous_commune(
+                            conn, cid, fget("nom"), fget("description"), quartier_ids=fget_list("quartier_ids")
+                        )
+                        return _redirect(f"/communes/{cid}#sous-communes", msg="Sous-comité ajouté.")
 
                     if m := re.fullmatch(r"/communes/(\d+)/quartiers/create", path):
                         cid = int(m.group(1))

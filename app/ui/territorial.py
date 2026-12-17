@@ -235,12 +235,18 @@ def render_commune_detail(
     if not sc_rows:
         sc_rows = '<tr><td colspan="4" class="muted">Aucun sous-comité enregistré pour le moment.</td></tr>'
 
+    q_sc_checkboxes = "".join(
+        f'<label class="checkbox-item"><input type="checkbox" name="quartier_ids" value="{q["id"]}"><span>{e(q["nom"])}</span></label>'
+        for q in quartiers
+    )
+
     add_sc_form = f"""
     <form method="POST" action="/communes/{commune['id']}/sous-communes/create">
       <div class="form-grid">
         <div class="form-field"><label>Nom du sous-comité *</label><input type="text" name="nom" placeholder="Ex: Zone Nord, Secteur Est..." required></div>
         <div class="form-field"><label>Description</label><input type="text" name="description" placeholder="Précisions géographiques"></div>
       </div>
+      {f'<div class="form-field" style="margin-top:10px;"><label>Quartiers rattachés à ce sous-comité (optionnel)</label><div class="checkbox-group">{q_sc_checkboxes}</div></div>' if q_sc_checkboxes else ''}
       <div style="margin-top:10px;"><button type="submit" class="btn">Ajouter le sous-comité</button></div>
     </form>
     """
