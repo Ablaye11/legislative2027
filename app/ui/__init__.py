@@ -2,6 +2,7 @@
 
 from .bureau import (
     render_ag_detail,
+    render_ag_postes_page,
     render_ags_page,
     render_alliances_page,
     render_audience_detail,
@@ -35,5 +36,6 @@ __all__ = [
     "render_users_page",
     "render_ags_page",
     "render_ag_detail",
+    "render_ag_postes_page",
 ]
 

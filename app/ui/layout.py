@@ -1013,6 +1013,9 @@ def render_layout(
     <a class="{nav_cls('ag')}" href="/ag">
       <span class="nav-link-left">{ICONS['shield']}<span>Assemblée Générale</span></span>
     </a>
+    <a class="{nav_cls('ag_postes')}" href="/ag/postes" style="padding-left:28px; font-size:0.88em;">
+      <span class="nav-link-left"><span>↳ Postes de l'ensemble de l'ARC</span></span>
+    </a>
     <a class="{nav_cls('alliances')}" href="/alliances">
       <span class="nav-link-left">{ICONS['handshake']}<span>Alliances</span></span>
       <span class="nav-pill">{stats['total_alliances']}</span>

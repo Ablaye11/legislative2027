@@ -269,6 +269,17 @@ class RouterApp:
                     ags = repo.list_ags(conn)
                     return _html_response(ui.render_ags_page(ags, stats, msg=msg, err=err))
 
+                if path == "/ag/postes":
+                    rows = conn.execute(
+                        """
+                        SELECT p.*, ag.titre AS ag_titre, ag.id AS ag_id
+                        FROM ag_participants p
+                        JOIN assemblees_generales ag ON ag.id = p.ag_id
+                        ORDER BY ag.date_ag DESC, p.poste ASC, p.nom ASC, p.prenom ASC
+                        """
+                    ).fetchall()
+                    return _html_response(ui.render_ag_postes_page(rows, stats, msg=msg, err=err))
+
                 if m := re.fullmatch(r"/ag/(\d+)", path):
                     ag_id = int(m.group(1))
                     ag = repo.get_ag(conn, ag_id)

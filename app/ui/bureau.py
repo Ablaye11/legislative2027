@@ -602,3 +602,48 @@ def render_ag_detail(
         + section_fille("2", f"Postes occupés parmi les présents ({len(presents_avec_poste)})", "Personnes présentes qui occupent un poste dans l'assemblée", postes_html),
     )
     return render_layout(ag["titre"], "ag", stats, body, msg=msg, err=err)
+
+
+def render_ag_postes_page(
+    rows: list[sqlite3.Row],
+    stats: dict[str, int],
+    msg: str = "",
+    err: str = "",
+) -> str:
+    non_postes = {"", "-", "aucun", "militant(e)", "invité(e) / sympathisant(e)", "membre"}
+    poste_holders = [r for r in rows if (r["poste"] or "").strip().lower() not in non_postes]
+
+    t_rows = ""
+    for idx, r in enumerate(poste_holders, start=1):
+        pres_badge = (
+            '<span class="badge badge-green"><span class="badge-dot"></span>Présent</span>'
+            if r["est_present"]
+            else '<span class="badge badge-amber"><span class="badge-dot"></span>Attendu</span>'
+        )
+        t_rows += f"""
+        <tr>
+          <td><strong>N° {idx}</strong></td>
+          <td><div class="person-cell">{avatar_person(r['prenom'], r['nom'])}<strong>{e(r['prenom'])} {e(r['nom'])}</strong></div></td>
+          <td><span class="badge badge-blue">{e(r['poste'])}</span></td>
+          <td><a href="/ag/{r['ag_id']}">{e(r['ag_titre'])}</a></td>
+          <td>{e(r['commune_quartier'] or '-')}</td>
+          <td>{phone_link(r['telephone'])}</td>
+          <td>{pres_badge}</td>
+        </tr>"""
+    if not t_rows:
+        t_rows = '<tr><td colspan="7" class="muted">Aucun poste enregistré dans les Assemblées Générales.</td></tr>'
+
+    table_html = f"""
+    {table_toolbar("Filtrer par nom, poste, AG ou quartier...")}
+    <div class="table-wrap"><table>
+      <thead><tr><th>N°</th><th>Prénom &amp; Nom</th><th>Poste</th><th>Assemblée Générale</th><th>Commune / Quartier</th><th>Téléphone</th><th>Présence</th></tr></thead>
+      <tbody>{t_rows}</tbody>
+    </table></div>
+    """
+
+    body = section_mere(
+        "Postes de l'ensemble de l'ARC",
+        "Vue globale de toutes les personnes occupant un poste dans les Assemblées Générales de l'ARC",
+        section_fille("1", f"Ensemble des postes ({len(poste_holders)})", "Liste consolidée des responsables et titulaires de postes", table_html),
+    )
+    return render_layout("Postes de l'ensemble de l'ARC", "ag_postes", stats, body, msg=msg, err=err)
