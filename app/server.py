@@ -913,10 +913,37 @@ class RouterApp:
                     if m := re.fullmatch(r"/ag/(\d+)/participants/add", path):
                         ag_id = int(m.group(1))
                         repo.add_ag_participant(
-                            conn, ag_id, fget("prenom"), fget("nom"), fget("poste", "Militant(e)"),
+                            conn, ag_id, fget("prenom"), fget("nom"), fget("poste").strip() or "Militant(e)",
                             fget("commune_quartier"), fget("telephone"),
                         )
                         return _redirect(f"/ag/{ag_id}", msg="Participant ajouté avec son poste.")
+
+                    if m := re.fullmatch(r"/ag/(\d+)/participants/import", path):
+                        ag_id = int(m.group(1))
+                        up = files.get("fichier")
+                        if not up or not up.get("data"):
+                            return _redirect(f"/ag/{ag_id}", err="Veuillez sélectionner un fichier CSV ou Excel (.xlsx).")
+                        parsed_rows = io_utils.parse_spreadsheet_dicts(up.get("filename", ""), up["data"])
+                        added = 0
+                        skipped = 0
+                        for row in parsed_rows:
+                            prenom = (row.get("prenom") or "").strip()
+                            nom = (row.get("nom") or "").strip()
+                            if not prenom or not nom:
+                                skipped += 1
+                                continue
+                            poste = (row.get("poste") or "").strip() or "Militant(e)"
+                            commune_quartier = (row.get("commune_quartier") or row.get("quartier") or row.get("commune") or "").strip()
+                            telephone = (row.get("telephone") or row.get("tel") or "").strip()
+                            pid = repo.add_ag_participant(conn, ag_id, prenom, nom, poste, commune_quartier, telephone)
+                            present_val = (row.get("present") or "").strip().lower()
+                            if present_val in {"oui", "1", "true", "présent", "present", "x"}:
+                                repo.toggle_ag_participant_present(conn, pid)
+                            added += 1
+                        msg_txt = f"{added} participant(s) importé(s)."
+                        if skipped:
+                            msg_txt += f" ({skipped} ligne(s) ignorée(s) sans prénom/nom.)"
+                        return _redirect(f"/ag/{ag_id}", msg=msg_txt)
 
                     if m := re.fullmatch(r"/ag/(\d+)/participants/(\d+)/toggle", path):
                         ag_id, pid = int(m.group(1)), int(m.group(2))

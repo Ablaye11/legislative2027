@@ -542,14 +542,29 @@ def render_ag_detail(
         <div class="form-field"><label>Prénom *</label><input type="text" name="prenom" required></div>
         <div class="form-field"><label>Nom *</label><input type="text" name="nom" required></div>
         <div class="form-field">
-          <label>Poste / Fonction (choisir ou saisir) *</label>
-          <input type="text" name="poste" list="postes-arc" placeholder="Ex: Secrétaire Général(e), Responsable Jeunes..." required>
+          <label>Poste / Fonction (laisser vide = Militant(e))</label>
+          <input type="text" name="poste" list="postes-arc" placeholder="Militant(e) par défaut">
           <datalist id="postes-arc">{datalist_opts}</datalist>
         </div>
         <div class="form-field"><label>Commune / Quartier</label><input type="text" name="commune_quartier" placeholder="Ex: Keur Massar Nord — Nyandioran"></div>
         <div class="form-field"><label>Téléphone</label><input type="text" name="telephone" placeholder="77 ..."></div>
       </div>
       <div style="margin-top:12px;"><button type="submit" class="btn">Ajouter à l'Assemblée Générale</button></div>
+    </form>
+    """
+
+    import_form = f"""
+    <form method="POST" action="/ag/{ag['id']}/participants/import" enctype="multipart/form-data">
+      <div class="form-grid">
+        <div class="form-field">
+          <label>Fichier liste (CSV ou Excel .xlsx) *</label>
+          <input type="file" name="fichier" accept=".csv,.xlsx" required>
+        </div>
+      </div>
+      <div class="muted" style="margin-top:8px; font-size:0.85rem;">
+        Colonnes attendues : <code>prenom</code>, <code>nom</code> (obligatoires), et optionnellement <code>poste</code>, <code>commune_quartier</code>, <code>telephone</code>, <code>present</code> (Oui/Non).
+      </div>
+      <div style="margin-top:12px;"><button type="submit" class="btn">Importer la liste</button></div>
     </form>
     """
 
@@ -582,6 +597,7 @@ def render_ag_detail(
         "Liste numérotée des présents, émargement en direct et postes occupés dans l'assemblée",
         info_card
         + action_drawer("Ajouter un participant avec son poste", add_form, open_by_default=True)
+        + action_drawer("Importer une liste (CSV / Excel)", import_form)
         + section_fille("1", f"Présents & Émargement ({nb_presents} / {len(participants)})", "Cochez les personnes présentes le jour de l'Assemblée Générale", list_html)
         + section_fille("2", f"Postes occupés parmi les présents ({len(presents_avec_poste)})", "Personnes présentes qui occupent un poste dans l'assemblée", postes_html),
     )
