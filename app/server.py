@@ -937,12 +937,23 @@ class RouterApp:
                         parsed_rows = io_utils.parse_spreadsheet_dicts(up.get("filename", ""), up["data"])
                         added = 0
                         skipped = 0
+                        existing_names = {
+                            (r["prenom"].strip().lower(), r["nom"].strip().lower())
+                            for r in conn.execute(
+                                "SELECT prenom, nom FROM ag_participants WHERE ag_id = ?", (ag_id,)
+                            ).fetchall()
+                        }
                         for row in parsed_rows:
                             prenom = (row.get("prenom") or "").strip()
                             nom = (row.get("nom") or "").strip()
                             if not prenom or not nom:
                                 skipped += 1
                                 continue
+                            key = (prenom.lower(), nom.lower())
+                            if key in existing_names:
+                                skipped += 1
+                                continue
+                            existing_names.add(key)
                             poste = (row.get("poste") or "").strip() or "Militant(e)"
                             commune_quartier = (row.get("commune_quartier") or row.get("quartier") or row.get("commune") or "").strip()
                             telephone = (row.get("telephone") or row.get("tel") or "").strip()
