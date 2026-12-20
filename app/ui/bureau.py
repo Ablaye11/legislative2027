@@ -489,9 +489,7 @@ def render_ag_detail(
 ) -> str:
     presents = [p for p in participants if p["est_present"]]
     nb_presents = len(presents)
-    presents_avec_poste = [
-        p for p in presents if (p["poste"] or "").strip().lower() in OFFICIAL_POSTES_ARC
-    ]
+    presents_avec_poste = [p for p in presents if p["dans_ensemble"]]
     datalist_opts = "".join(f'<option value="{e(p)}">' for p in POSTES_PARTI_ARC)
 
     p_rows = ""
@@ -505,10 +503,18 @@ def render_ag_detail(
             btn_lbl = "✓ Présent"
             btn_cls = "btn btn-sm"
 
+        if p["dans_ensemble"]:
+            ens_lbl = "Dans l'ensemble ✓"
+            ens_cls = "btn btn-sm btn-secondary"
+        else:
+            ens_lbl = "+ Ensemble"
+            ens_cls = "btn btn-sm"
+
         p_rows += f"""
         <tr>
           <td><strong>N° {idx}</strong></td>
           <td><div class="person-cell">{avatar_person(p['prenom'], p['nom'])}<strong>{e(p['prenom'])} {e(p['nom'])}</strong></div></td>
+          <td><span class="badge badge-blue">{e(p['poste'])}</span></td>
           <td>{e(p['commune_quartier'] or '-')}</td>
           <td>{phone_link(p['telephone'])}</td>
           <td>
@@ -517,6 +523,9 @@ def render_ag_detail(
               <form method="POST" action="/ag/{ag['id']}/participants/{p['id']}/toggle" style="display:inline;">
                 <button type="submit" class="{btn_cls}">{btn_lbl}</button>
               </form>
+              <form method="POST" action="/ag/{ag['id']}/participants/{p['id']}/ensemble" style="display:inline;">
+                <button type="submit" class="{ens_cls}">{ens_lbl}</button>
+              </form>
               <form method="POST" action="/ag/{ag['id']}/participants/{p['id']}/delete" onsubmit="return confirm('Retirer ce participant ?');" style="display:inline;">
                 <button type="submit" class="btn btn-sm btn-danger">Supprimer</button>
               </form>
@@ -524,7 +533,7 @@ def render_ag_detail(
           </td>
         </tr>"""
     if not p_rows:
-        p_rows = '<tr><td colspan="5" class="muted">Aucun participant inscrit à cette Assemblée Générale.</td></tr>'
+        p_rows = '<tr><td colspan="6" class="muted">Aucun participant inscrit à cette Assemblée Générale.</td></tr>'
 
     poste_rows = ""
     for idx, p in enumerate(presents_avec_poste, start=1):
@@ -574,7 +583,7 @@ def render_ag_detail(
     list_html = f"""
     {table_toolbar("Filtrer par nom ou quartier...", export_url=f"/export/ag/{ag['id']}.csv", export_label="Exporter liste (CSV)")}
     <div class="table-wrap"><table>
-      <thead><tr><th>N°</th><th>Prénom &amp; Nom</th><th>Commune / Quartier</th><th>Téléphone</th><th>Émargement</th></tr></thead>
+      <thead><tr><th>N°</th><th>Prénom &amp; Nom</th><th>Poste</th><th>Commune / Quartier</th><th>Téléphone</th><th>Émargement &amp; Ensemble</th></tr></thead>
       <tbody>{p_rows}</tbody>
     </table></div>
     """
@@ -613,7 +622,7 @@ def render_ag_postes_page(
     msg: str = "",
     err: str = "",
 ) -> str:
-    poste_holders = [r for r in rows if (r["poste"] or "").strip().lower() in OFFICIAL_POSTES_ARC]
+    poste_holders = [r for r in rows if r["dans_ensemble"]]
 
     t_rows = ""
     for idx, r in enumerate(poste_holders, start=1):

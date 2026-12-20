@@ -54,6 +54,9 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH, seed: bool = True) -> None:
         c_cols = {r["name"] for r in conn.execute("PRAGMA table_info(communes)").fetchall()}
         if "departement_id" not in c_cols:
             conn.execute("ALTER TABLE communes ADD COLUMN departement_id INTEGER")
+        ag_cols = {r["name"] for r in conn.execute("PRAGMA table_info(ag_participants)").fetchall()}
+        if "dans_ensemble" not in ag_cols:
+            conn.execute("ALTER TABLE ag_participants ADD COLUMN dans_ensemble INTEGER NOT NULL DEFAULT 0")
         if seed:
             count = conn.execute("SELECT COUNT(*) FROM communes").fetchone()[0]
             if count == 0:

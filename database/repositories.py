@@ -1718,6 +1718,10 @@ def toggle_ag_participant_present(conn: sqlite3.Connection, participant_id: int)
     conn.execute("UPDATE ag_participants SET est_present = 1 - est_present WHERE id = ?", (participant_id,))
 
 
+def toggle_ag_participant_ensemble(conn: sqlite3.Connection, participant_id: int) -> None:
+    conn.execute("UPDATE ag_participants SET dans_ensemble = 1 - dans_ensemble WHERE id = ?", (participant_id,))
+
+
 def delete_ag_participant(conn: sqlite3.Connection, participant_id: int) -> None:
     conn.execute("DELETE FROM ag_participants WHERE id = ?", (participant_id,))
 

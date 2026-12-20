@@ -961,6 +961,11 @@ class RouterApp:
                         repo.toggle_ag_participant_present(conn, pid)
                         return _redirect(f"/ag/{ag_id}", msg="Présence mise à jour.")
 
+                    if m := re.fullmatch(r"/ag/(\d+)/participants/(\d+)/ensemble", path):
+                        ag_id, pid = int(m.group(1)), int(m.group(2))
+                        repo.toggle_ag_participant_ensemble(conn, pid)
+                        return _redirect(f"/ag/{ag_id}", msg="Statut dans l'ensemble mis à jour.")
+
                     if m := re.fullmatch(r"/ag/(\d+)/participants/(\d+)/delete", path):
                         ag_id, pid = int(m.group(1)), int(m.group(2))
                         repo.delete_ag_participant(conn, pid)
