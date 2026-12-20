@@ -483,7 +483,12 @@ def render_ag_detail(
     msg: str = "",
     err: str = "",
 ) -> str:
-    nb_presents = sum(1 for p in participants if p["est_present"])
+    non_postes = {"", "-", "aucun", "militant(e)", "invité(e) / sympathisant(e)", "membre"}
+    presents = [p for p in participants if p["est_present"]]
+    nb_presents = len(presents)
+    presents_avec_poste = [
+        p for p in presents if (p["poste"] or "").strip().lower() not in non_postes
+    ]
     datalist_opts = "".join(f'<option value="{e(p)}">' for p in POSTES_PARTI_ARC)
 
     p_rows = ""
@@ -501,7 +506,6 @@ def render_ag_detail(
         <tr>
           <td><strong>N° {idx}</strong></td>
           <td><div class="person-cell">{avatar_person(p['prenom'], p['nom'])}<strong>{e(p['prenom'])} {e(p['nom'])}</strong></div></td>
-          <td><span class="badge badge-blue">{e(p['poste'])}</span></td>
           <td>{e(p['commune_quartier'] or '-')}</td>
           <td>{phone_link(p['telephone'])}</td>
           <td>
@@ -517,7 +521,20 @@ def render_ag_detail(
           </td>
         </tr>"""
     if not p_rows:
-        p_rows = '<tr><td colspan="6" class="muted">Aucun participant inscrit à cette Assemblée Générale.</td></tr>'
+        p_rows = '<tr><td colspan="5" class="muted">Aucun participant inscrit à cette Assemblée Générale.</td></tr>'
+
+    poste_rows = ""
+    for idx, p in enumerate(presents_avec_poste, start=1):
+        poste_rows += f"""
+        <tr>
+          <td><strong>N° {idx}</strong></td>
+          <td><div class="person-cell">{avatar_person(p['prenom'], p['nom'])}<strong>{e(p['prenom'])} {e(p['nom'])}</strong></div></td>
+          <td><span class="badge badge-blue">{e(p['poste'])}</span></td>
+          <td>{e(p['commune_quartier'] or '-')}</td>
+          <td>{phone_link(p['telephone'])}</td>
+        </tr>"""
+    if not poste_rows:
+        poste_rows = '<tr><td colspan="5" class="muted">Aucun présent n\'occupe de poste pour le moment.</td></tr>'
 
     add_form = f"""
     <form method="POST" action="/ag/{ag['id']}/participants/add">
@@ -537,26 +554,35 @@ def render_ag_detail(
     """
 
     list_html = f"""
-    {table_toolbar("Filtrer par nom, poste ou quartier...", export_url=f"/export/ag/{ag['id']}.csv", export_label="Exporter liste (CSV)")}
+    {table_toolbar("Filtrer par nom ou quartier...", export_url=f"/export/ag/{ag['id']}.csv", export_label="Exporter liste (CSV)")}
     <div class="table-wrap"><table>
-      <thead><tr><th>N°</th><th>Prénom &amp; Nom</th><th>Poste</th><th>Commune / Quartier</th><th>Téléphone</th><th>Émargement</th></tr></thead>
+      <thead><tr><th>N°</th><th>Prénom &amp; Nom</th><th>Commune / Quartier</th><th>Téléphone</th><th>Émargement</th></tr></thead>
       <tbody>{p_rows}</tbody>
+    </table></div>
+    """
+
+    postes_html = f"""
+    {table_toolbar("Filtrer par nom, poste ou quartier...")}
+    <div class="table-wrap"><table>
+      <thead><tr><th>N°</th><th>Prénom &amp; Nom</th><th>Poste</th><th>Commune / Quartier</th><th>Téléphone</th></tr></thead>
+      <tbody>{poste_rows}</tbody>
     </table></div>
     """
 
     breadcrumb = f'<div class="breadcrumb"><a href="/ag">Assemblées Générales</a> <span>›</span> <span><strong>{e(ag["titre"])}</strong></span></div>'
     info_card = f"""
     <div class="card">
-      <div><strong>Date :</strong> {e(ag['date_ag'])} • <strong>Lieu :</strong> {e(ag['lieu'])} • <strong>Présents :</strong> <span class="badge badge-green">{nb_presents} / {len(participants)}</span></div>
+      <div><strong>Date :</strong> {e(ag['date_ag'])} • <strong>Lieu :</strong> {e(ag['lieu'])} • <strong>Présents :</strong> <span class="badge badge-green">{nb_presents} / {len(participants)}</span> • <strong>Postes occupés (présents) :</strong> <span class="badge badge-blue">{len(presents_avec_poste)}</span></div>
       <div style="margin-top:6px;"><strong>Ordre du jour :</strong> {e(ag['ordre_du_jour'] or 'Non précisé')}</div>
     </div>
     """
 
     body = breadcrumb + section_mere(
         ag["titre"],
-        "Liste numérotée des participants, répartition des postes et émargement en direct",
+        "Liste numérotée des présents, émargement en direct et postes occupés dans l'assemblée",
         info_card
         + action_drawer("Ajouter un participant avec son poste", add_form, open_by_default=True)
-        + section_fille("1", f"Émargement & Postes ({len(participants)})", "Cochez les personnes présentes le jour de l'Assemblée Générale", list_html),
+        + section_fille("1", f"Présents & Émargement ({nb_presents} / {len(participants)})", "Cochez les personnes présentes le jour de l'Assemblée Générale", list_html)
+        + section_fille("2", f"Postes occupés parmi les présents ({len(presents_avec_poste)})", "Personnes présentes qui occupent un poste dans l'assemblée", postes_html),
     )
     return render_layout(ag["titre"], "ag", stats, body, msg=msg, err=err)
