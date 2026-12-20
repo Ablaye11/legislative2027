@@ -420,6 +420,10 @@ POSTES_PARTI_ARC = [
     "Invité(e) / Sympathisant(e)",
 ]
 
+OFFICIAL_POSTES_ARC = {
+    p.lower() for p in POSTES_PARTI_ARC if p not in {"Militant(e)", "Invité(e) / Sympathisant(e)"}
+}
+
 
 def render_ags_page(
     ags: list[sqlite3.Row],
@@ -483,11 +487,10 @@ def render_ag_detail(
     msg: str = "",
     err: str = "",
 ) -> str:
-    non_postes = {"", "-", "aucun", "militant(e)", "invité(e) / sympathisant(e)", "membre"}
     presents = [p for p in participants if p["est_present"]]
     nb_presents = len(presents)
     presents_avec_poste = [
-        p for p in presents if (p["poste"] or "").strip().lower() not in non_postes
+        p for p in presents if (p["poste"] or "").strip().lower() in OFFICIAL_POSTES_ARC
     ]
     datalist_opts = "".join(f'<option value="{e(p)}">' for p in POSTES_PARTI_ARC)
 
@@ -610,8 +613,7 @@ def render_ag_postes_page(
     msg: str = "",
     err: str = "",
 ) -> str:
-    non_postes = {"", "-", "aucun", "militant(e)", "invité(e) / sympathisant(e)", "membre"}
-    poste_holders = [r for r in rows if (r["poste"] or "").strip().lower() not in non_postes]
+    poste_holders = [r for r in rows if (r["poste"] or "").strip().lower() in OFFICIAL_POSTES_ARC]
 
     t_rows = ""
     for idx, r in enumerate(poste_holders, start=1):
